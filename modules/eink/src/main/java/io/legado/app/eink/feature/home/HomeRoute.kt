@@ -134,6 +134,8 @@ internal fun HomeRoute(
     onOpenLocalBookImport: () -> Unit = {},
     onOpenCacheManage: () -> Unit = {},
     onOpenLocalBackup: () -> Unit = {},
+    onOpenExplore: () -> Unit = {},
+    onOpenRss: () -> Unit = {},
     onOpenThemeDebug: () -> Unit = {},
     onOpenComponentGallery: () -> Unit = {},
     viewModel: BookshelfViewModel = viewModel()
@@ -620,6 +622,8 @@ internal fun HomeRoute(
                     onOpenLocalBookImport = onOpenLocalBookImport,
                     onOpenCacheManage = onOpenCacheManage,
                     onOpenLocalBackup = onOpenLocalBackup,
+                    onOpenExplore = onOpenExplore,
+                    onOpenRss = onOpenRss,
                     onOpenFullMode = onOpenFullMode,
                     onOpenThemeDebug = onOpenThemeDebug,
                 onOpenComponentGallery = onOpenComponentGallery,

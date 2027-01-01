@@ -56,6 +56,8 @@ import io.legado.app.eink.designsystem.theme.EInkSpacing
 import io.legado.app.eink.designsystem.theme.EInkTheme
 import io.legado.app.eink.feature.bookdetail.BookDetailRoute
 import io.legado.app.eink.feature.booksearch.BookSearchRoute
+import io.legado.app.eink.feature.explore.ExploreRoute
+import io.legado.app.eink.feature.rss.RssRoute
 import io.legado.app.eink.feature.home.CacheManageRoute
 import io.legado.app.eink.feature.home.LocalBackupRoute
 import io.legado.app.eink.feature.changesource.ChangeSourceRoute
@@ -260,6 +262,12 @@ fun EInkApp(
                                 },
                                 onOpenBookSource = {
                                     controller.navigate(EInkScreen.BookSource)
+                                },
+                                onOpenExplore = {
+                                    controller.navigate(EInkScreen.Explore)
+                                },
+                                onOpenRss = {
+                                    controller.navigate(EInkScreen.Rss)
                                 },
                                 onOpenThemeDebug = {
                                     controller.navigate(EInkScreen.ThemeDebug)
@@ -477,6 +485,25 @@ fun EInkApp(
                                         sourceUrl = screen.sourceUrl,
                                         onBack = { controller.pop() },
                                     )
+                                }
+
+                                is EInkScreen.Explore -> {
+                                    ExploreRoute(
+                                        onBack = { controller.pop() },
+                                        onOpenBook = { book ->
+                                            controller.navigate(
+                                                EInkScreen.BookDetail(
+                                                    name = book.name,
+                                                    author = book.author,
+                                                    bookUrl = book.bookUrl,
+                                                )
+                                            )
+                                        },
+                                    )
+                                }
+
+                                is EInkScreen.Rss -> {
+                                    RssRoute(onBack = { controller.pop() })
                                 }
 
                                 is EInkScreen.Reader -> Unit // 上方已处理

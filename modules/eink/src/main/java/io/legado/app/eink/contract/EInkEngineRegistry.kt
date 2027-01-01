@@ -65,6 +65,8 @@ object EInkEngineRegistry {
     private var _bookSearchEngine: BookSearchEngine? = null
     private var _cacheManageEngine: CacheManageEngine? = null
     private var _localBackupEngine: LocalBackupEngine? = null
+    private var _exploreEngine: ExploreEngine? = null
+    private var _rssEngine: RssEngine? = null
 
     /** 模块自有的按键枢纽（非宿主端口）：每次 install 重置，丢弃陈旧 handler。 */
     private var _keyEventHub = EInkKeyEventHub()
@@ -191,6 +193,14 @@ object EInkEngineRegistry {
     val localBackupEngine: LocalBackupEngine?
         get() = _localBackupEngine
 
+    /** 发现页端口（可选；未注册入口不渲染）。 */
+    val exploreEngine: ExploreEngine?
+        get() = _exploreEngine
+
+    /** 订阅源（RSS）端口（可选；未注册入口不渲染）。 */
+    val rssEngine: RssEngine?
+        get() = _rssEngine
+
     /** 模块自有按键枢纽（入口基类分发、阅读页注册处理器；恒可用）。 */
     val keyEventHub: EInkKeyEventHub
         get() = _keyEventHub
@@ -274,6 +284,8 @@ object EInkEngineRegistry {
         bookSearchEngine: BookSearchEngine? = null,
         cacheManageEngine: CacheManageEngine? = null,
         localBackupEngine: LocalBackupEngine? = null,
+        exploreEngine: ExploreEngine? = null,
+        rssEngine: RssEngine? = null,
     ) {
         _globalSettings = globalSettings
         _bookshelfEngine = bookshelfEngine
@@ -294,6 +306,8 @@ object EInkEngineRegistry {
         _bookSearchEngine = bookSearchEngine
         _cacheManageEngine = cacheManageEngine
         _localBackupEngine = localBackupEngine
+        _exploreEngine = exploreEngine
+        _rssEngine = rssEngine
         _keyEventHub = EInkKeyEventHub()
         _wheelHub = EInkWheelHub()
     }

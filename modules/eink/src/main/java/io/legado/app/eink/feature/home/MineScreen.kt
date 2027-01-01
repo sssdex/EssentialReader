@@ -69,6 +69,8 @@ internal fun MineScreen(
     onOpenLocalBookImport: () -> Unit = {},
     onOpenCacheManage: () -> Unit = {},
     onOpenLocalBackup: () -> Unit = {},
+    onOpenExplore: () -> Unit = {},
+    onOpenRss: () -> Unit = {},
     onOpenFullMode: (() -> Unit)? = null,
     onOpenThemeDebug: () -> Unit = {},
     onOpenComponentGallery: () -> Unit = {},
@@ -141,6 +143,26 @@ internal fun MineScreen(
                     label = "书源管理",
                     sublabel = "导入、启停、分组与批量检测书源",
                     onClick = onOpenBookSource
+                )
+            }
+            item { EInkHorizontalDivider() }
+        }
+        if (EInkEngineRegistry.exploreEngine != null) {
+            item {
+                MineEntry(
+                    label = "发现页",
+                    sublabel = "按书源分类发现书籍",
+                    onClick = onOpenExplore
+                )
+            }
+            item { EInkHorizontalDivider() }
+        }
+        if (EInkEngineRegistry.rssEngine != null) {
+            item {
+                MineEntry(
+                    label = "订阅源",
+                    sublabel = "RSS 订阅文章列表与正文",
+                    onClick = onOpenRss
                 )
             }
             item { EInkHorizontalDivider() }

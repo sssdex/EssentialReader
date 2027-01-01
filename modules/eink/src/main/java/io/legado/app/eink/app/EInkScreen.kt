@@ -145,4 +145,10 @@ sealed interface EInkScreen {
 
     /** 书源调试（入口：书源管理 → 单源「操作」→「调试」）：复用宿主 Debug 会话实时日志。 */
     data class BookSourceDebug(val sourceUrl: String) : EInkScreen
+
+    /** 发现页（入口：「我的 → 发现页」；宿主注册 ExploreEngine 才渲染）。 */
+    data object Explore : EInkScreen
+
+    /** 订阅源 RSS（入口：「我的 → 订阅源」；宿主注册 RssEngine 才渲染）。 */
+    data object Rss : EInkScreen
 }
