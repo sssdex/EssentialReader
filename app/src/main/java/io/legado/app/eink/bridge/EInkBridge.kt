@@ -88,6 +88,15 @@ internal object EinkLegacyPrefsStore {
      *  不进宿主 settings DataStore 六键）。 */
     const val KEY_SHOW_READ_PROGRESS = "einkBookshelfShowReadProgress"
 
+    /** 墨水屏硬件刷新编排总开关的自有键（默认 true）。 */
+    const val KEY_REFRESH_CONTROL_ENABLED = "einkRefreshControlEnabled"
+
+    /** 翻页全刷间隔页数的自有键（0 = 关闭，默认 6）。 */
+    const val KEY_FULL_REFRESH_PAGE_INTERVAL = "einkFullRefreshPageInterval"
+
+    /** 刷新档位覆盖偏好的自有键（auto/fast/partial/full/regal，默认 auto）。 */
+    const val KEY_REFRESH_MODE_OVERRIDE = "einkRefreshModeOverride"
+
     fun prefs(): SharedPreferences =
         appCtx.getSharedPreferences(FILE_NAME, Context.MODE_PRIVATE)
 
@@ -592,5 +601,29 @@ private object GlobalSettingsImpl : GlobalSettings, KoinComponent {
                     )
                 }
             }
+        }
+
+    override var refreshControlEnabled: Boolean
+        get() = einkLegacyPrefs.getBoolean(EinkLegacyPrefsStore.KEY_REFRESH_CONTROL_ENABLED, true)
+        set(value) {
+            einkLegacyPrefs.edit()
+                .putBoolean(EinkLegacyPrefsStore.KEY_REFRESH_CONTROL_ENABLED, value).apply()
+        }
+
+    override var fullRefreshPageInterval: Int
+        get() = einkLegacyPrefs.getInt(EinkLegacyPrefsStore.KEY_FULL_REFRESH_PAGE_INTERVAL, 6)
+            .coerceIn(0, 100)
+        set(value) {
+            einkLegacyPrefs.edit()
+                .putInt(EinkLegacyPrefsStore.KEY_FULL_REFRESH_PAGE_INTERVAL, value.coerceIn(0, 100))
+                .apply()
+        }
+
+    override var refreshModeOverride: String
+        get() = einkLegacyPrefs.getString(EinkLegacyPrefsStore.KEY_REFRESH_MODE_OVERRIDE, "auto")
+            ?: "auto"
+        set(value) {
+            einkLegacyPrefs.edit()
+                .putString(EinkLegacyPrefsStore.KEY_REFRESH_MODE_OVERRIDE, value).apply()
         }
 }
