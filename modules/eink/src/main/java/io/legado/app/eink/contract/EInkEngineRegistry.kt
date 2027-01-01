@@ -63,6 +63,8 @@ object EInkEngineRegistry {
     private var _replaceRuleEngine: ReplaceRuleEngine? = null
     private var _localBookImportEngine: LocalBookImportEngine? = null
     private var _bookSearchEngine: BookSearchEngine? = null
+    private var _cacheManageEngine: CacheManageEngine? = null
+    private var _localBackupEngine: LocalBackupEngine? = null
 
     /** 模块自有的按键枢纽（非宿主端口）：每次 install 重置，丢弃陈旧 handler。 */
     private var _keyEventHub = EInkKeyEventHub()
@@ -175,6 +177,20 @@ object EInkEngineRegistry {
     val bookSearchEngine: BookSearchEngine?
         get() = _bookSearchEngine
 
+    /**
+     * 缓存管理端口——**可选**端口：未注册 = 宿主无缓存管理能力，
+     * 「我的 → 缓存管理」入口不渲染，不参与 install 必填校验。
+     */
+    val cacheManageEngine: CacheManageEngine?
+        get() = _cacheManageEngine
+
+    /**
+     * 本地备份与恢复端口——**可选**端口：未注册 = 宿主无本地备份能力，
+     * 「我的 → 本地备份与恢复」入口不渲染，不参与 install 必填校验。
+     */
+    val localBackupEngine: LocalBackupEngine?
+        get() = _localBackupEngine
+
     /** 模块自有按键枢纽（入口基类分发、阅读页注册处理器；恒可用）。 */
     val keyEventHub: EInkKeyEventHub
         get() = _keyEventHub
@@ -233,6 +249,10 @@ object EInkEngineRegistry {
      *   宿主无本地导入能力时不传，「我的 → 导入本地书籍」入口不渲染）。
      * @param bookSearchEngine 正文搜索端口实现（可选，默认 null：宿主无
      *   全书内容搜索能力时不传，阅读页顶栏「搜索」入口不渲染）。
+     * @param cacheManageEngine 缓存管理端口实现（可选，默认 null：宿主无
+     *   缓存管理能力时不传，「我的 → 缓存管理」入口不渲染）。
+     * @param localBackupEngine 本地备份与恢复端口实现（可选，默认 null：
+     *   宿主无本地备份能力时不传，「我的 → 本地备份与恢复」入口不渲染）。
      */
     fun install(
         globalSettings: GlobalSettings,
@@ -252,6 +272,8 @@ object EInkEngineRegistry {
         replaceRuleEngine: ReplaceRuleEngine? = null,
         localBookImportEngine: LocalBookImportEngine? = null,
         bookSearchEngine: BookSearchEngine? = null,
+        cacheManageEngine: CacheManageEngine? = null,
+        localBackupEngine: LocalBackupEngine? = null,
     ) {
         _globalSettings = globalSettings
         _bookshelfEngine = bookshelfEngine
@@ -270,6 +292,8 @@ object EInkEngineRegistry {
         _replaceRuleEngine = replaceRuleEngine
         _localBookImportEngine = localBookImportEngine
         _bookSearchEngine = bookSearchEngine
+        _cacheManageEngine = cacheManageEngine
+        _localBackupEngine = localBackupEngine
         _keyEventHub = EInkKeyEventHub()
         _wheelHub = EInkWheelHub()
     }

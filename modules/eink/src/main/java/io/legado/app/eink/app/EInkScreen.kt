@@ -124,4 +124,16 @@ sealed interface EInkScreen {
      * 导入 TXT/EPUB/UMD/PDF/MOBI/AZW3/MD 等本地书到书架。
      */
     data object LocalBookImport : EInkScreen
+
+    /**
+     * 缓存管理（入口：「我的 → 缓存管理」；宿主注册 CacheManageEngine 才渲染）：
+     * 各书章节缓存统计（已缓存章数/占用空间）与单本/全部清理。
+     */
+    data object CacheManage : EInkScreen
+
+    /**
+     * 本地备份与恢复（入口：「我的 → 本地备份与恢复」；宿主注册
+     * LocalBackupEngine 才渲染）：导出备份 zip 到 SAF 文件夹、从备份文件恢复。
+     */
+    data object LocalBackup : EInkScreen
 }

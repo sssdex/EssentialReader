@@ -67,6 +67,8 @@ internal fun MineScreen(
     onOpenBookSource: () -> Unit = {},
     onOpenReplaceRules: () -> Unit = {},
     onOpenLocalBookImport: () -> Unit = {},
+    onOpenCacheManage: () -> Unit = {},
+    onOpenLocalBackup: () -> Unit = {},
     onOpenFullMode: (() -> Unit)? = null,
     onOpenThemeDebug: () -> Unit = {},
     onOpenComponentGallery: () -> Unit = {},
@@ -159,6 +161,26 @@ internal fun MineScreen(
                     label = "导入本地书籍",
                     sublabel = "TXT / EPUB 等本地文件加入书架",
                     onClick = onOpenLocalBookImport
+                )
+            }
+            item { EInkHorizontalDivider() }
+        }
+        if (EInkEngineRegistry.cacheManageEngine != null) {
+            item {
+                MineEntry(
+                    label = "缓存管理",
+                    sublabel = "已缓存章节与占用空间清理",
+                    onClick = onOpenCacheManage
+                )
+            }
+            item { EInkHorizontalDivider() }
+        }
+        if (EInkEngineRegistry.localBackupEngine != null) {
+            item {
+                MineEntry(
+                    label = "本地备份与恢复",
+                    sublabel = "导出备份文件到本地或从文件恢复",
+                    onClick = onOpenLocalBackup
                 )
             }
             item { EInkHorizontalDivider() }

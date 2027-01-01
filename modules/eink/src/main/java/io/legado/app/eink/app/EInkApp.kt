@@ -56,6 +56,8 @@ import io.legado.app.eink.designsystem.theme.EInkSpacing
 import io.legado.app.eink.designsystem.theme.EInkTheme
 import io.legado.app.eink.feature.bookdetail.BookDetailRoute
 import io.legado.app.eink.feature.booksearch.BookSearchRoute
+import io.legado.app.eink.feature.home.CacheManageRoute
+import io.legado.app.eink.feature.home.LocalBackupRoute
 import io.legado.app.eink.feature.changesource.ChangeSourceRoute
 import io.legado.app.eink.feature.home.FontSettingsRoute
 import io.legado.app.eink.feature.home.HomeRoute
@@ -248,6 +250,12 @@ fun EInkApp(
                                 onOpenLocalBookImport = {
                                     controller.navigate(EInkScreen.LocalBookImport)
                                 },
+                                onOpenCacheManage = {
+                                    controller.navigate(EInkScreen.CacheManage)
+                                },
+                                onOpenLocalBackup = {
+                                    controller.navigate(EInkScreen.LocalBackup)
+                                },
                                 onOpenBookSource = {
                                     controller.navigate(EInkScreen.BookSource)
                                 },
@@ -423,6 +431,18 @@ fun EInkApp(
 
                                 is EInkScreen.LocalBookImport -> {
                                     LocalBookImportRoute(
+                                        onBack = { controller.pop() },
+                                    )
+                                }
+
+                                is EInkScreen.CacheManage -> {
+                                    CacheManageRoute(
+                                        onBack = { controller.pop() },
+                                    )
+                                }
+
+                                is EInkScreen.LocalBackup -> {
+                                    LocalBackupRoute(
                                         onBack = { controller.pop() },
                                     )
                                 }
