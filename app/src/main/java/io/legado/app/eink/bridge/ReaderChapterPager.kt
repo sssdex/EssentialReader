@@ -294,6 +294,7 @@ internal class ReaderChapterPager(
                 chapterSize = ReadBook.chapterSize,
             ),
             bookmarkBadge = bookmarkBadge,
+            highlightInvert = io.legado.app.eink.contract.EInkEngineRegistry.globalSettings.highlightInvert,
         )
     }
 

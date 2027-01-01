@@ -90,6 +90,7 @@ internal object ReaderPageSnapshotMapper {
         sessionBook: Book?,
         readProgress: String,
         bookmarkBadge: Boolean = false,
+        highlightInvert: Boolean = false,
     ): ReaderPageSnapshot =
         mapWithSpecs(
             page = page,
@@ -118,6 +119,7 @@ internal object ReaderPageSnapshotMapper {
             ),
             imageLoader = ::defaultImageLoader,
             interactiveLinks = !io.legado.app.BuildConfig.EINK_ONLY,
+            highlightInvert = highlightInvert,
         )
 
     /** 纯函数核心（单测直接喂规格与 SDK 版本）。 */
@@ -136,6 +138,8 @@ internal object ReaderPageSnapshotMapper {
         /** 正文行覆盖判定基线（缺省同上）。 */
         contentBaseline: ReaderChunkBaseline = ReaderChunkBaseline(),
         interactiveLinks: Boolean = true,
+        /** 高亮反色：true 时高亮带按反色灰度映射并标记 run 由画布反白字绘制。 */
+        highlightInvert: Boolean = false,
     ): ReaderPageSnapshot {
         val staged = ArrayList<LineBuffer>()
         val images = ArrayList<ReaderImageSlot>()
@@ -183,6 +187,7 @@ internal object ReaderPageSnapshotMapper {
                     }
                     if (line == null) {
                         line = LineBuffer().also {
+                            it.invertHighlight = highlightInvert
                             it.top = element.bounds.top
                             it.bottom = element.bounds.bottom
                             it.baseY = element.baselinePx
@@ -201,7 +206,9 @@ internal object ReaderPageSnapshotMapper {
                     line.chapterPositions.add(element.chapterPosition)
                     line.underlineModes.add(element.style.underline?.mode ?: 0)
                     line.highlights.add(element.style.backgroundArgb != null)
-                    line.highlightGrays.add(element.style.backgroundArgb?.toEInkGrayArgb())
+                    line.highlightGrays.add(
+                        element.style.backgroundArgb?.toEInkGrayArgb(invert = highlightInvert)
+                    )
                     line.underlineGrays.add(element.style.underline?.colorArgb?.toEInkGrayArgb())
                     line.markingIds.add(element.markingId.orEmpty())
                     line.links.add(element.link?.takeIf { linkPassthrough && isInternalLink(it) }.orEmpty())
@@ -363,6 +370,8 @@ internal object ReaderPageSnapshotMapper {
         val highlights = ArrayList<Boolean>()
         val highlightGrays = ArrayList<Int?>()
         val underlineGrays = ArrayList<Int?>()
+        /** 本行高亮 run 是否按反色绘制（统一由映射选项决定）。 */
+        var invertHighlight = false
         val markingIds = ArrayList<String>()
         // 与 chunks 平行的宿主下划线几何（ReaderUnderline → 契约 ReaderUnderlineGeometry）
         val underlines = ArrayList<ReaderUnderlineGeometry?>()
@@ -393,6 +402,7 @@ internal object ReaderPageSnapshotMapper {
             var runStart = -1
             var runMode = 0
             var runHighlight = false
+            var runHighlightInverted = false
             var runHighlightGray: Int? = null
             var runUnderlineGray: Int? = null
             var runMarkingId = ""
@@ -401,11 +411,13 @@ internal object ReaderPageSnapshotMapper {
             for (i in chunks.indices) {
                 val mode = underlineModes[i]
                 val highlight = highlights[i]
+                val highlightInverted = invertHighlight && highlight
                 val highlightGray = highlightGrays[i]
                 val underlineGray = underlineGrays[i]
                 val markingId = markingIds[i]
                 val underline = underlines[i]
                 val same = runStart >= 0 && mode == runMode && highlight == runHighlight &&
+                    highlightInverted == runHighlightInverted &&
                     highlightGray == runHighlightGray && underlineGray == runUnderlineGray &&
                     markingId == runMarkingId && underline == runUnderline
                 if (!same) {
@@ -416,12 +428,14 @@ internal object ReaderPageSnapshotMapper {
                                 runStart, offset, runMode, runHighlight, runMarkingId, runUnderline,
                                 highlightColorArgb = runHighlightGray,
                                 underlineColorArgb = runUnderlineGray,
+                                highlightInverted = runHighlightInverted,
                             )
                         )
                     }
                     runStart = offset
                     runMode = mode
                     runHighlight = highlight
+                    runHighlightInverted = highlightInverted
                     runHighlightGray = highlightGray
                     runUnderlineGray = underlineGray
                     runMarkingId = markingId
@@ -435,6 +449,7 @@ internal object ReaderPageSnapshotMapper {
                         runStart, offset, runMode, runHighlight, runMarkingId, runUnderline,
                         highlightColorArgb = runHighlightGray,
                         underlineColorArgb = runUnderlineGray,
+                        highlightInverted = runHighlightInverted,
                     )
                 )
             }
@@ -711,12 +726,13 @@ private fun ReaderElement.Text.chunkOverride(
  * 彩色 → 墨水屏灰度（BT.709 亮度，保留 alpha）：彩色规则色在灰阶屏上的
  * 等价表达。宿主完成换算，模块不做色彩推断。
  */
-internal fun Int.toEInkGrayArgb(): Int {
+internal fun Int.toEInkGrayArgb(invert: Boolean = false): Int {
     val alpha = this ushr 24
     val r = (this shr 16) and 0xFF
     val g = (this shr 8) and 0xFF
     val b = this and 0xFF
-    val y = (0.2126f * r + 0.7152f * g + 0.0722f * b).roundToInt().coerceIn(0, 255)
+    val raw = (0.2126f * r + 0.7152f * g + 0.0722f * b).roundToInt().coerceIn(0, 255)
+    val y = if (invert) 255 - raw else raw
     return (alpha shl 24) or (y shl 16) or (y shl 8) or y
 }
 

@@ -143,6 +143,7 @@ class ReaderPageSnapshotMapperTest {
         sessionBook: Book? = null,
         contentBaseline: ReaderChunkBaseline = ReaderChunkBaseline(),
         interactiveLinks: Boolean = true,
+        highlightInvert: Boolean = false,
     ) = ReaderPageSnapshotMapper.mapWithSpecs(
         page = readerPage(elements.toList()),
         titleSpec = titleSpec,
@@ -153,6 +154,7 @@ class ReaderPageSnapshotMapperTest {
         imageLoader = { _, _ -> { _, _ -> null } },
         contentBaseline = contentBaseline,
         interactiveLinks = interactiveLinks,
+        highlightInvert = highlightInvert,
     )
 
     /** 直接喂元素样式（高亮规则字体覆盖/自定义颜色的元素构造用）。 */
@@ -321,6 +323,30 @@ class ReaderPageSnapshotMapperTest {
         val overrides = snapshot.lines.single().chunkOverrides
         assertEquals(0xFF9A9A9A.toInt(), overrides[0]!!.colorArgb)
         assertNull(overrides[1])
+    }
+
+    @Test
+    fun `toEInkGrayArgb 反色翻转亮度并保留alpha`() {
+        assertEquals(0xFF656565.toInt(), 0xFFFF8C00.toInt().toEInkGrayArgb(invert = true))
+        assertEquals(0xFFFFFFFF.toInt(), 0xFF000000.toInt().toEInkGrayArgb(invert = true))
+        assertEquals(0xFF000000.toInt(), 0xFFFFFFFF.toInt().toEInkGrayArgb(invert = true))
+        assertEquals(0x80C9C9C9.toInt(), 0x80FF0000.toInt().toEInkGrayArgb(invert = true))
+    }
+
+    @Test
+    fun `高亮反色下发反色灰度并标记run`() {
+        val normal = mapElements(
+            styledTextElement(0f, "高", bodyStyle.copy(backgroundArgb = 0x80FF0000.toInt())),
+        ).lines.single().decorations.single()
+        assertFalse(normal.highlightInverted)
+        assertEquals(0x80363636.toInt(), normal.highlightColorArgb)
+
+        val inverted = mapElements(
+            styledTextElement(0f, "高", bodyStyle.copy(backgroundArgb = 0x80FF0000.toInt())),
+            highlightInvert = true,
+        ).lines.single().decorations.single()
+        assertTrue(inverted.highlightInverted)
+        assertEquals(0x80C9C9C9.toInt(), inverted.highlightColorArgb)
     }
 
     @Test

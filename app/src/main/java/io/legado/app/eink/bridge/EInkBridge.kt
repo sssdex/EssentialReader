@@ -65,6 +65,9 @@ internal object EinkLegacyPrefsStore {
     /** 阅读界面「书源信息行」开关的自有键（默认 false）。 */
     const val KEY_READER_SOURCE_INFO_BAR = "einkReaderSourceInfoBar"
 
+    /** 阅读界面「高亮反色」开关的自有键（默认 false）。 */
+    const val KEY_HIGHLIGHT_INVERT = "einkHighlightInvert"
+
     /** 操作栏按钮文本标签开关的自有键（默认 true = 图标+文本竖排）。 */
     const val KEY_OPERATION_BAR_LABELS = "einkOperationBarLabels"
 
@@ -345,6 +348,13 @@ private object GlobalSettingsImpl : GlobalSettings, KoinComponent {
         set(value) {
             einkLegacyPrefs.edit()
                 .putBoolean(EinkLegacyPrefsStore.KEY_READER_SOURCE_INFO_BAR, value).apply()
+        }
+
+    override var highlightInvert: Boolean
+        get() = einkLegacyPrefs.getBoolean(EinkLegacyPrefsStore.KEY_HIGHLIGHT_INVERT, false)
+        set(value) {
+            einkLegacyPrefs.edit()
+                .putBoolean(EinkLegacyPrefsStore.KEY_HIGHLIGHT_INVERT, value).apply()
         }
 
     override var pageTurnRippleMode: PageTurnRippleMode
