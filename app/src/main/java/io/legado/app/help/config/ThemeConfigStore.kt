@@ -10,6 +10,7 @@ import io.legado.app.domain.gateway.AppShellSettingsGateway
 import io.legado.app.domain.gateway.ThemeSettingsGateway
 import io.legado.app.ui.book.read.ConfigUpdateAction
 import io.legado.app.ui.book.read.ReadConfigUpdateBus
+import io.legado.app.BuildConfig
 import io.legado.app.R
 import io.legado.app.constant.PreferKey
 import io.legado.app.constant.Theme
@@ -45,9 +46,12 @@ object ThemeConfigStore {
         get() = GlobalContext.get().get()
 
     val isNightTheme: Boolean
-        get() = when (shellSettingsGateway.currentSettings.themeMode) {
-            "1" -> false
-            "2" -> true
+        get() = when {
+            // 纯墨水屏版固定日间主题：云端/本地完整模式备份可能带回夜间
+            // themeMode=2，墨水屏界面不应因恢复备份变成整屏反色
+            BuildConfig.EINK_ONLY -> false
+            shellSettingsGateway.currentSettings.themeMode == "1" -> false
+            shellSettingsGateway.currentSettings.themeMode == "2" -> true
             else -> sysConfiguration.isNightMode
         }
 
@@ -80,7 +84,10 @@ object ThemeConfigStore {
     }
 
     fun initNightMode() {
-        val mode = when (shellSettingsGateway.currentSettings.themeMode) {
+        val mode = if (BuildConfig.EINK_ONLY) {
+            // 纯墨水屏版固定日间主题（云备份恢复的 themeMode 不影响墨水屏）
+            AppCompatDelegate.MODE_NIGHT_NO
+        } else when (shellSettingsGateway.currentSettings.themeMode) {
             "1" -> AppCompatDelegate.MODE_NIGHT_NO
             "2" -> AppCompatDelegate.MODE_NIGHT_YES
             else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
