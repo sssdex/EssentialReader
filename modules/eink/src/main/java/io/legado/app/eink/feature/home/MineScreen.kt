@@ -65,6 +65,7 @@ internal fun MineScreen(
     onOpenPagingSettings: () -> Unit = {},
     onOpenRefreshSettings: () -> Unit = {},
     onOpenBookSource: () -> Unit = {},
+    onOpenReplaceRules: () -> Unit = {},
     onOpenFullMode: (() -> Unit)? = null,
     onOpenThemeDebug: () -> Unit = {},
     onOpenComponentGallery: () -> Unit = {},
@@ -137,6 +138,16 @@ internal fun MineScreen(
                     label = "书源管理",
                     sublabel = "导入、启停、分组与批量检测书源",
                     onClick = onOpenBookSource
+                )
+            }
+            item { EInkHorizontalDivider() }
+        }
+        if (EInkEngineRegistry.replaceRuleEngine != null) {
+            item {
+                MineEntry(
+                    label = "替换净化",
+                    sublabel = "内容替换与正则净化规则",
+                    onClick = onOpenReplaceRules
                 )
             }
             item { EInkHorizontalDivider() }

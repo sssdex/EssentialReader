@@ -130,6 +130,7 @@ internal fun HomeRoute(
     onOpenPagingSettings: () -> Unit = {},
     onOpenRefreshSettings: () -> Unit = {},
     onOpenBookSource: () -> Unit = {},
+    onOpenReplaceRules: () -> Unit = {},
     onOpenThemeDebug: () -> Unit = {},
     onOpenComponentGallery: () -> Unit = {},
     viewModel: BookshelfViewModel = viewModel()
@@ -612,6 +613,7 @@ internal fun HomeRoute(
                     onOpenPagingSettings = onOpenPagingSettings,
                     onOpenRefreshSettings = onOpenRefreshSettings,
                     onOpenBookSource = onOpenBookSource,
+                    onOpenReplaceRules = onOpenReplaceRules,
                     onOpenFullMode = onOpenFullMode,
                     onOpenThemeDebug = onOpenThemeDebug,
                 onOpenComponentGallery = onOpenComponentGallery,

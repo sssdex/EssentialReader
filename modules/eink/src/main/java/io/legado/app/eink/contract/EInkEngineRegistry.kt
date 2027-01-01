@@ -60,6 +60,7 @@ object EInkEngineRegistry {
     private var _backupSyncEngine: BackupSyncEngine? = null
     private var _pageTurnEffectEngine: PageTurnEffectEngine? = null
     private var _bookSourceEngine: BookSourceEngine? = null
+    private var _replaceRuleEngine: ReplaceRuleEngine? = null
 
     /** 模块自有的按键枢纽（非宿主端口）：每次 install 重置，丢弃陈旧 handler。 */
     private var _keyEventHub = EInkKeyEventHub()
@@ -148,6 +149,14 @@ object EInkEngineRegistry {
     val bookSourceEngine: BookSourceEngine?
         get() = _bookSourceEngine
 
+    /**
+     * 替换净化端口——**可选**端口：未注册 = 宿主无净化规则能力，
+     * 「我的 → 替换净化」入口不渲染，不参与 install 必填校验，
+     * 见 [ReplaceRuleEngine] 接口 KDoc。
+     */
+    val replaceRuleEngine: ReplaceRuleEngine?
+        get() = _replaceRuleEngine
+
     /** 模块自有按键枢纽（入口基类分发、阅读页注册处理器；恒可用）。 */
     val keyEventHub: EInkKeyEventHub
         get() = _keyEventHub
@@ -200,6 +209,8 @@ object EInkEngineRegistry {
      *   固件宿主传自实现）。
      * @param bookSourceEngine 书源管理端口实现（可选，默认 null：宿主
      *   无书源管理能力时不传，「我的 → 书源管理」入口不渲染）。
+     * @param replaceRuleEngine 替换净化端口实现（可选，默认 null：宿主
+     *   无净化规则能力时不传，「我的 → 替换净化」入口不渲染）。
      */
     fun install(
         globalSettings: GlobalSettings,
@@ -216,6 +227,7 @@ object EInkEngineRegistry {
         backupSyncEngine: BackupSyncEngine? = null,
         pageTurnEffectEngine: PageTurnEffectEngine? = IReaderEpdcPageTurnEffect,
         bookSourceEngine: BookSourceEngine? = null,
+        replaceRuleEngine: ReplaceRuleEngine? = null,
     ) {
         _globalSettings = globalSettings
         _bookshelfEngine = bookshelfEngine
@@ -231,6 +243,7 @@ object EInkEngineRegistry {
         _backupSyncEngine = backupSyncEngine
         _pageTurnEffectEngine = pageTurnEffectEngine
         _bookSourceEngine = bookSourceEngine
+        _replaceRuleEngine = replaceRuleEngine
         _keyEventHub = EInkKeyEventHub()
         _wheelHub = EInkWheelHub()
     }

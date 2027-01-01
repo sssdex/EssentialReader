@@ -60,6 +60,7 @@ import io.legado.app.eink.feature.home.FontSettingsRoute
 import io.legado.app.eink.feature.home.HomeRoute
 import io.legado.app.eink.feature.home.PagingSettingsRoute
 import io.legado.app.eink.feature.home.RefreshSettingsRoute
+import io.legado.app.eink.feature.replacerule.ReplaceRuleManageRoute
 import io.legado.app.eink.feature.booksource.BookSourceManageRoute
 import io.legado.app.eink.feature.home.ReleaseNotesContent
 import io.legado.app.eink.feature.home.ReleaseNotesDialog
@@ -239,6 +240,9 @@ fun EInkApp(
                                 onOpenRefreshSettings = {
                                     controller.navigate(EInkScreen.RefreshSettings)
                                 },
+                                onOpenReplaceRules = {
+                                    controller.navigate(EInkScreen.ReplaceRules)
+                                },
                                 onOpenBookSource = {
                                     controller.navigate(EInkScreen.BookSource)
                                 },
@@ -391,6 +395,12 @@ fun EInkApp(
 
                                 is EInkScreen.RefreshSettings -> {
                                     RefreshSettingsRoute(
+                                        onBack = { controller.pop() },
+                                    )
+                                }
+
+                                is EInkScreen.ReplaceRules -> {
+                                    ReplaceRuleManageRoute(
                                         onBack = { controller.pop() },
                                     )
                                 }

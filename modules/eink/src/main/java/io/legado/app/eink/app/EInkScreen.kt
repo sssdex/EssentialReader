@@ -103,4 +103,12 @@ sealed interface EInkScreen {
      * sysfs 节点 / 无操作。
      */
     data object RefreshSettings : EInkScreen
+
+    /**
+     * 替换净化（入口：「我的 → 替换净化」；宿主注册 ReplaceRuleEngine 才
+     * 渲染入口）：净化规则列表（搜索/启停/编辑/新建/导入/导出/批量操作）。
+     * 规则与完整模式同一份 `replace_rules` 表，落库后宿主即刷新阅读净化
+     * 缓存，返回阅读页/重开书籍后按新规则净化正文与标题。
+     */
+    data object ReplaceRules : EInkScreen
 }
