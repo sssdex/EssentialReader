@@ -291,34 +291,15 @@ fun ReaderRoute(
     )
     val latestScreensaverRequest by rememberUpdatedState(screensaverRequest)
 
-    // 墨水屏刷新编排：每 N 页全刷、章末全刷、含图片页全刷、覆盖层/弹框变化快速刷新。
-    // 控制器按设备能力探测（文石原生 / 系统 eink 服务 / 可写 sysfs 节点）自动选择后端，
-    // 无接口时 no-op；总开关与全刷间隔在「我的 → 刷新设置」页配置。
+    // 内容回调也会更新 pageVersion。只有实际换页才累计清残影间隔。
     val refreshController = LocalEInkRefreshController.current
-    val refreshSettings = EInkEngineRegistry.globalSettings
-    var pagesSinceFullRefresh by remember { mutableIntStateOf(0) }
-    var refreshChapterMarker by remember { mutableIntStateOf(-1) }
-    LaunchedEffect(uiState.chapterIndex, uiState.pageIndex, uiState.pageCount, uiState.pageVersion) {
+    val refreshPolicy = remember(bookUrl) { ReaderRefreshPolicy() }
+    LaunchedEffect(refreshPolicy, uiState.chapterIndex, uiState.pageIndex, uiState.pageVersion) {
         val page = uiState.page ?: return@LaunchedEffect
-        val chapterChanged = refreshChapterMarker != -1 && refreshChapterMarker != uiState.chapterIndex
-        refreshChapterMarker = uiState.chapterIndex
-        val chapterLastPage = uiState.pageCount > 0 && uiState.pageIndex >= uiState.pageCount - 1
-        val fullInterval = refreshSettings.fullRefreshPageInterval
-        when {
-            chapterChanged || chapterLastPage || page.images.isNotEmpty() -> {
-                refreshController.requestRefresh(EInkRefreshIntent.FullRedraw)
-                pagesSinceFullRefresh = 0
-            }
-            else -> {
-                pagesSinceFullRefresh++
-                if (fullInterval > 0 && pagesSinceFullRefresh >= fullInterval) {
-                    refreshController.requestRefresh(EInkRefreshIntent.FullRedraw)
-                    pagesSinceFullRefresh = 0
-                } else {
-                    refreshController.requestRefresh(EInkRefreshIntent.PageTurn)
-                }
-            }
-        }
+        refreshPolicy.page(
+            uiState.chapterIndex, uiState.pageIndex, page.images.isNotEmpty(),
+            EInkEngineRegistry.globalSettings.fullRefreshPageInterval,
+        )?.let(refreshController::requestRefresh)
     }
     DisposableEffect(screensaverPublisher) {
         screensaverPublisher.start()
@@ -376,9 +357,12 @@ fun ReaderRoute(
         showTypographyDialog,
         showMarginDialog,
         tapZoneEditor,
-        panel != null,
+        panel,
+        showAddToShelfPrompt,
     ) {
-        refreshController.requestRefresh(EInkRefreshIntent.Overlay)
+        val visible = uiState.controlsVisible || showTypographyDialog || showMarginDialog ||
+            tapZoneEditor || panel != null || showAddToShelfPrompt
+        refreshPolicy.overlay(visible)?.let(refreshController::requestRefresh)
     }
 
     // 排版/边距弹框打开期间进入待确认会话：调参只更新草稿不重排背景，

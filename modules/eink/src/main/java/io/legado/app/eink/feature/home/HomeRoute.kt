@@ -87,6 +87,8 @@ import io.legado.app.eink.feature.common.EInkCoverWidth
 import io.legado.app.eink.feature.common.coverTargetSizePx
 import io.legado.app.eink.feature.common.prefetchCovers
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -440,7 +442,10 @@ internal fun HomeRoute(
 
         // 封面预取：当前页落定后预热下一页封面进内存缓存。加格宽/列表
         // 行高键：列数/屏宽/字体缩放变化时按新尺寸重新预热
-        LaunchedEffect(uiState.entries, uiState.isGridLayout, gridCellWidth, listCoverHeight) {
+        LaunchedEffect(selectedTab, coversReady, uiState.entries, uiState.isGridLayout, gridCellWidth, listCoverHeight) {
+            if (!coversReady || selectedTab != HomeTabs.BOOKSHELF ||
+                EInkEngineRegistry.globalSettings.useDefaultCover
+            ) return@LaunchedEffect
             val activePager = if (uiState.isGridLayout) gridPager else listPager
             // 与显示严格同源：网格用 bookshelfGridCellWidth、列表用
             // bookshelfListRowHeight 的同一 Dp 值（coverTargetSizePx 单点
@@ -455,16 +460,17 @@ internal fun HomeRoute(
                 coverTargetSizePx(listCoverWidth, listCoverHeight, prefetchDensity)
             }
             snapshotFlow { activePager.pageStart to activePager.pageItemCount }
-                .collect { page ->
+                .collectLatest { page ->
                     val start = page.first
                     val pageSize = page.second
-                    if (pageSize <= 0) return@collect
+                    if (pageSize <= 0 || start + pageSize >= uiState.entries.size) return@collectLatest
+                    delay(250) // Cancel stale windows before submitting image requests.
                     // 混合条目只预取书籍封面：组磁贴封面不在翻页预取口径内
                     //（组视图内容为纯书籍条目，不受影响），书籍预取管线保持不变
-                    val pageItems = uiState.entries
-                        .drop(start + pageSize).take(pageSize)
+                    val pageItems = uiState.entries.asSequence()
+                        .drop(start + pageSize).take(pageSize.coerceAtMost(12))
                         .filterIsInstance<BookshelfShelfEntryUiModel.Book>()
-                        .map { it.book }
+                        .map { it.book }.distinctBy { it.origin to it.coverUrl }.toList()
                     prefetchCovers(
                         context = prefetchContext,
                         items = pageItems,

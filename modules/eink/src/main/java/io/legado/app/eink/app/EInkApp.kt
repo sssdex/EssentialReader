@@ -38,6 +38,10 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.HasDefaultViewModelProviderFactory
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
@@ -117,8 +121,16 @@ fun EInkApp(
     // 宿主端口侧，未注册端口（companion 宿主）静默跳过
     val backupSyncViewModel: EInkBackupSyncViewModel = viewModel()
 
-    LaunchedEffect(Unit) {
-        EInkEngineRegistry.backupSyncEngine?.let(backupSyncViewModel::checkOnStart)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle) {
+        // Keep optional WebDAV work off the cold-start path and out of the background.
+        var requested = false
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            if (requested) return@repeatOnLifecycle
+            delay(2500)
+            requested = true
+            EInkEngineRegistry.backupSyncEngine?.let(backupSyncViewModel::checkOnStart)
+        }
     }
 
     // 恢复结果一次性 toast：VM 只持状态，展示归组合层

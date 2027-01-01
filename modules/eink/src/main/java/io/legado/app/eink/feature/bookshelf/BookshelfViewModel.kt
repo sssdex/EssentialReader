@@ -550,7 +550,8 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                 val scopeGroupId =
                     if (trigger == "manual") groupState.selected.first() else BookshelfGroupIds.ALL
                 val books = engine.updatableBooks(scopeGroupId)
-                val concurrency = min(settings.threadCount, MAX_REFRESH_CONCURRENCY)
+                val limit = if (trigger == "auto") 4 else MAX_REFRESH_CONCURRENCY
+                val concurrency = min(settings.threadCount.coerceAtLeast(1), limit)
                 Log.i(
                     TAG,
                     "EInk refresh start trigger=$trigger group=$scopeGroupId " +
@@ -647,7 +648,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
          * 全局 maxRequests（默认 64）为防护上界，超过它请求只在 OkHttp
          * 内排队，无任何收益。
          */
-        private const val MAX_REFRESH_CONCURRENCY = 64
+        private const val MAX_REFRESH_CONCURRENCY = 8
 
         /** 进入首页自动刷新的延迟（毫秒），对齐 View 版节奏 */
         private const val AUTO_REFRESH_DELAY_MS = 1000L
