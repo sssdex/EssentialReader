@@ -1,6 +1,10 @@
 package io.legado.app.eink.feature.home
 
+import android.content.Intent
+import android.provider.Settings
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import io.legado.app.eink.contract.EInkEngineRegistry
@@ -32,6 +37,7 @@ import io.legado.app.eink.designsystem.refresh.LocalEInkRefreshController
 import io.legado.app.eink.designsystem.theme.EInkSpacing
 import io.legado.app.eink.designsystem.theme.EInkTheme
 import io.legado.app.eink.platform.DeviceRefreshController
+import io.legado.app.eink.platform.OnyxFrontLight
 
 /**
  * 刷新设置页（入口：「我的 → 刷新设置」，目的地
@@ -55,6 +61,16 @@ fun RefreshSettingsRoute(onBack: () -> Unit) {
     var enabled by remember { mutableStateOf(settings.refreshControlEnabled) }
     var interval by remember { mutableStateOf(settings.fullRefreshPageInterval) }
     var modeOverride by remember { mutableStateOf(settings.refreshModeOverride) }
+    val context = LocalContext.current
+    val hasFrontLight = remember { OnyxFrontLight.available() }
+    var warmLight by remember {
+        mutableStateOf(if (hasFrontLight) OnyxFrontLight.currentWarm(context) else 0)
+    }
+    var coldLight by remember {
+        mutableStateOf(if (hasFrontLight) OnyxFrontLight.currentCold(context) else 0)
+    }
+    val warmMax = remember { OnyxFrontLight.maxWarm() }
+    val coldMax = remember { OnyxFrontLight.maxCold() }
 
     Box(
         modifier = Modifier
@@ -119,6 +135,45 @@ fun RefreshSettingsRoute(onBack: () -> Unit) {
                     },
                 )
                 EInkHorizontalDivider()
+
+                if (hasFrontLight) {
+                    SectionTitle("前光")
+                    FrontLightRow(
+                        label = "暖光",
+                        value = warmLight,
+                        max = warmMax,
+                        onSet = { next ->
+                            if (OnyxFrontLight.setWarm(context, next)) warmLight = next
+                        },
+                    )
+                    EInkHorizontalDivider()
+                    FrontLightRow(
+                        label = "冷光",
+                        value = coldLight,
+                        max = coldMax,
+                        onSet = { next ->
+                            if (OnyxFrontLight.setCold(context, next)) coldLight = next
+                        },
+                    )
+                    EInkHorizontalDivider()
+                }
+
+                if (!hasFrontLight && profile?.isOnyx == true) {
+                    SectionTitle("前光")
+                    OptionRow(
+                        label = "前光亮度（系统设置）",
+                        value = "打开系统显示设置",
+                        onClick = {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(Settings.ACTION_DISPLAY_SETTINGS)
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            }
+                        },
+                    )
+                    EInkHorizontalDivider()
+                }
 
                 SectionTitle("手动操作")
                 Box(
@@ -220,4 +275,54 @@ internal fun nextRefreshModeOverride(current: String?): String {
     val steps = listOf("auto", "fast", "partial", "full", "regal")
     val index = steps.indexOf(current?.trim()?.lowercase())
     return steps[(index + 1).mod(steps.size)]
+}
+
+@Composable
+private fun FrontLightRow(
+    label: String,
+    value: Int,
+    max: Int,
+    onSet: (Int) -> Unit,
+) {
+    val step = (max / 4).coerceAtLeast(1)
+    Column(modifier = Modifier.fillMaxWidth()) {
+        EInkText(
+            text = "$label：$value / $max",
+            style = EInkTheme.typography.bodyMedium,
+            color = EInkTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(
+                start = EInkSpacing.m,
+                end = EInkSpacing.m,
+                top = EInkSpacing.xs,
+            ),
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = EInkSpacing.m, vertical = EInkSpacing.xs),
+            horizontalArrangement = Arrangement.spacedBy(EInkSpacing.xs),
+        ) {
+            EInkButton(
+                text = "关闭",
+                onClick = { onSet(0) },
+                bordered = true,
+                height = 38.dp,
+                modifier = Modifier.weight(1f),
+            )
+            EInkButton(
+                text = "-$step",
+                onClick = { onSet((value - step).coerceAtLeast(0)) },
+                bordered = true,
+                height = 38.dp,
+                modifier = Modifier.weight(1f),
+            )
+            EInkButton(
+                text = "+$step",
+                onClick = { onSet((value + step).coerceAtMost(max)) },
+                bordered = true,
+                height = 38.dp,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
 }
