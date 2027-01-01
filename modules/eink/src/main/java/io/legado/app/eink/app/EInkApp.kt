@@ -65,6 +65,8 @@ import io.legado.app.eink.feature.home.PagingSettingsRoute
 import io.legado.app.eink.feature.home.LocalBookImportRoute
 import io.legado.app.eink.feature.home.RefreshSettingsRoute
 import io.legado.app.eink.feature.replacerule.ReplaceRuleManageRoute
+import io.legado.app.eink.feature.booksource.BookSourceDebugRoute
+import io.legado.app.eink.feature.booksource.BookSourceEditRoute
 import io.legado.app.eink.feature.booksource.BookSourceManageRoute
 import io.legado.app.eink.feature.home.ReleaseNotesContent
 import io.legado.app.eink.feature.home.ReleaseNotesDialog
@@ -452,7 +454,29 @@ fun EInkApp(
                                 }
 
                                 is EInkScreen.BookSource -> {
-                                    BookSourceManageRoute(onBack = { controller.pop() })
+                                    BookSourceManageRoute(
+                                        onBack = { controller.pop() },
+                                        onOpenEdit = { sourceUrl ->
+                                            controller.navigate(EInkScreen.BookSourceEdit(sourceUrl))
+                                        },
+                                        onOpenDebug = { sourceUrl ->
+                                            controller.navigate(EInkScreen.BookSourceDebug(sourceUrl))
+                                        },
+                                    )
+                                }
+
+                                is EInkScreen.BookSourceEdit -> {
+                                    BookSourceEditRoute(
+                                        sourceUrl = screen.sourceUrl,
+                                        onBack = { controller.pop() },
+                                    )
+                                }
+
+                                is EInkScreen.BookSourceDebug -> {
+                                    BookSourceDebugRoute(
+                                        sourceUrl = screen.sourceUrl,
+                                        onBack = { controller.pop() },
+                                    )
                                 }
 
                                 is EInkScreen.Reader -> Unit // 上方已处理

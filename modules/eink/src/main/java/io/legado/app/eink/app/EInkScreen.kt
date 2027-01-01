@@ -136,4 +136,13 @@ sealed interface EInkScreen {
      * LocalBackupEngine 才渲染）：导出备份 zip 到 SAF 文件夹、从备份文件恢复。
      */
     data object LocalBackup : EInkScreen
+
+    /**
+     * 书源编辑（入口：书源管理 → 单源「编辑」/ 更多「新建书源」）：复用宿主
+     * 完整模式六组规则字段与 BookSource 数据层；sourceUrl=null 表示新建。
+     */
+    data class BookSourceEdit(val sourceUrl: String?) : EInkScreen
+
+    /** 书源调试（入口：书源管理 → 单源「操作」→「调试」）：复用宿主 Debug 会话实时日志。 */
+    data class BookSourceDebug(val sourceUrl: String) : EInkScreen
 }

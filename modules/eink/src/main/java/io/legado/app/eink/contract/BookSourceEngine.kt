@@ -150,4 +150,120 @@ interface BookSourceEngine {
 
     /** 请求停止正在进行的批量检测。 */
     fun stopCheck() {}
+
+    // ---- 分组增删改（对齐宿主分组操作语义，写入后 Room flow 自动回流）----
+
+    /** 将书源批量加入分组（逗号分隔多分组，去重）。 */
+    suspend fun addToGroup(urls: List<String>, group: String) {}
+
+    /** 将书源批量移出分组。 */
+    suspend fun removeFromGroup(urls: List<String>, group: String) {}
+
+    /** 重命名分组：oldName 全部替换为 newName（newName 空白等价删除该分组标记）。 */
+    suspend fun renameGroup(oldName: String, newName: String) {}
+
+    /** 批量删除分组（从所有书源的分组串中移除）。 */
+    suspend fun deleteGroups(groups: List<String>) {}
+
+    // ---- 导出 / 上传 ----
+
+    /** 导出书源为 JSON 文本；urls 为空 = 全部。默认返回空数组。 */
+    suspend fun exportSources(urls: List<String> = emptyList()): String = "[]"
+
+    /** 上传书源（直链上传服务）；urls 为空 = 全部。 */
+    suspend fun uploadSources(urls: List<String> = emptyList()): BookSourceUploadResult =
+        BookSourceUploadResult.Failed("当前宿主不支持上传书源")
+
+    // ---- 编辑（复用宿主 BookSource 数据层与字段分组）----
+
+    /** 读取书源编辑快照；sourceUrl=null 表示新建书源。 */
+    suspend fun loadSourceForEdit(sourceUrl: String?): BookSourceEditSnapshot =
+        BookSourceEditSnapshot(originalUrl = sourceUrl, fields = emptyList())
+
+    /** 保存书源编辑结果（校验名称/地址，失效旧缓存并落库）。 */
+    suspend fun saveSourceEdit(snapshot: BookSourceEditSnapshot): BookSourceEditSaveResult =
+        BookSourceEditSaveResult.Failed("当前宿主不支持编辑书源")
+
+    // ---- 调试 ----
+
+    /** 调试页预设条目（搜索关键词 / 系统 / 发现分类）。 */
+    suspend fun debugPresets(sourceUrl: String): List<BookSourceDebugPreset> = emptyList()
+
+    /** 启动一次书源调试，返回事件流；取消收集即停止会话。null = 宿主不支持。 */
+    fun debug(
+        sourceUrl: String,
+        target: BookSourceDebugTarget,
+        query: String,
+    ): Flow<BookSourceDebugEventUi>? = null
 }
+
+
+/** 书源编辑字段页签（与宿主完整模式六组规则字段一一对应）。 */
+enum class BookSourceEditTab(val title: String) {
+    Base("基础"),
+    Search("搜索"),
+    Explore("发现"),
+    Info("详情"),
+    Toc("目录"),
+    Content("正文"),
+}
+
+/** 书源编辑单字段（path 为宿主 BookSource JSON 路径，如 ruleSearch.name）。 */
+data class BookSourceEditField(
+    val tab: BookSourceEditTab,
+    val path: String,
+    val label: String,
+    val value: String,
+)
+
+/** 书源编辑表单快照（新建书源时 originalUrl=null、fields 为全部空值）。 */
+data class BookSourceEditSnapshot(
+    val originalUrl: String?,
+    val fields: List<BookSourceEditField>,
+    val enabled: Boolean = true,
+    val enabledExplore: Boolean = true,
+    val enabledCookieJar: Boolean = true,
+    val eventListener: Boolean = false,
+    val customButton: Boolean = false,
+    val bookSourceType: Int = 0,
+)
+
+/** 书源编辑保存结果。 */
+sealed interface BookSourceEditSaveResult {
+    data class Success(val sourceUrl: String) : BookSourceEditSaveResult
+    data class Failed(val message: String) : BookSourceEditSaveResult
+}
+
+/** 书源直链上传结果。 */
+sealed interface BookSourceUploadResult {
+    data class Success(val url: String) : BookSourceUploadResult
+    data class Failed(val message: String) : BookSourceUploadResult
+}
+
+/** 书源调试目标（对应宿主 Debug 会话 key 前缀）。 */
+enum class BookSourceDebugTarget(val title: String) {
+    Search("搜索"),
+    Explore("发现"),
+    Info("详情"),
+    Toc("目录"),
+    Content("正文"),
+}
+
+/** 书源调试事件类型（镜像宿主 Debug.EventKind）。 */
+enum class BookSourceDebugEventKind {
+    Message, SearchSource, InfoSource, TocSource, ContentSource, Error, Completed
+}
+
+/** 调试日志条目。 */
+data class BookSourceDebugEventUi(
+    val kind: BookSourceDebugEventKind,
+    val message: String,
+    val elapsedMillis: Long,
+)
+
+/** 调试预设（宿主完整模式调试页示例条目：搜索关键词 / 系统 / 发现分类）。 */
+data class BookSourceDebugPreset(
+    val title: String,
+    val target: BookSourceDebugTarget,
+    val value: String,
+)
