@@ -27,14 +27,20 @@ internal fun filterBookSources(
     query: String,
     groupFilter: String?,
 ): List<BookSourceEntryUiModel> {
+    val filtered = matchSourceQuery(sources, query)
+    val grouped = if (groupFilter == null) filtered else filtered.filter {
+        groupFilter in splitSourceGroups(it.group)
+    }
+    return grouped.sortedWith(compareBy({ it.customOrder }, { it.name }))
+}
+
+internal fun matchSourceQuery(
+    sources: List<BookSourceEntryUiModel>,
+    query: String,
+): List<BookSourceEntryUiModel> {
     val q = query.trim()
-    return sources.filter { src ->
-        val queryHit = q.isEmpty() ||
-            src.name.contains(q, ignoreCase = true) ||
-            src.url.contains(q, ignoreCase = true)
-        val groupHit = groupFilter == null || groupFilter in splitSourceGroups(src.group)
-        queryHit && groupHit
-    }.sortedWith(compareBy({ it.customOrder }, { it.name }))
+    if (q.isEmpty()) return sources
+    return sources.filter { it.name.contains(q, true) || it.url.contains(q, true) }
 }
 
 /** 批量检测目标：选择模式且已选中时只测所选，否则测当前可见列表。 */

@@ -44,6 +44,10 @@ import io.legado.app.eink.R
 import io.legado.app.eink.app.EInkAppUpdateViewModel
 import io.legado.app.eink.contract.BookshelfGroupIds
 import io.legado.app.eink.contract.EInkEngineRegistry
+import io.legado.app.eink.contract.ExploreBookUiModel
+import io.legado.app.eink.feature.explore.ExploreRoute
+import io.legado.app.eink.feature.rss.RssRoute
+import androidx.activity.compose.BackHandler
 import io.legado.app.eink.contract.BookshelfItemUiModel
 import io.legado.app.eink.contract.BookshelfShelfEntryUiModel
 import io.legado.app.eink.designsystem.content.EInkHorizontalDivider
@@ -96,15 +100,26 @@ import kotlinx.coroutines.withContext
 /** 首页 Tab 下标。 */
 internal object HomeTabs {
     const val BOOKSHELF = 0
-    const val MINE = 1
+    const val EXPLORE = 1
+    const val RSS = 2
+    const val MINE = 3
+
+    fun available(explore: Boolean, rss: Boolean) = buildList {
+        add(BOOKSHELF)
+        if (explore) add(EXPLORE)
+        if (rss) add(RSS)
+        add(MINE)
+    }
 }
 
 /** 首页 Tab 文案（从左到右），同时作为头部标题。 */
-private val HomeTabLabels = listOf("书架", "我的")
+private val HomeTabLabels = listOf("书架", "发现", "订阅源", "我的")
 
 /** 首页 Tab 图标素材对（从左到右）：线性（未选中）+ 填充（选中），沿用 View 版底栏图标。 */
 private val HomeTabIcons = listOf(
     R.drawable.eink_ic_bottom_books_e to R.drawable.eink_ic_bottom_books_s,
+    R.drawable.eink_ic_bottom_explore_e to R.drawable.eink_ic_bottom_explore_s,
+    R.drawable.eink_ic_bottom_rss_e to R.drawable.eink_ic_bottom_rss_s,
     R.drawable.eink_ic_bottom_person_e to R.drawable.eink_ic_bottom_person_s
 )
 
@@ -151,8 +166,7 @@ internal fun HomeRoute(
     onOpenLocalBookImport: () -> Unit = {},
     onOpenCacheManage: () -> Unit = {},
     onOpenLocalBackup: () -> Unit = {},
-    onOpenExplore: () -> Unit = {},
-    onOpenRss: () -> Unit = {},
+    onExploreBook: (ExploreBookUiModel) -> Unit = {},
     onOpenThemeDebug: () -> Unit = {},
     onOpenComponentGallery: () -> Unit = {},
     viewModel: BookshelfViewModel = viewModel()
@@ -403,6 +417,7 @@ internal fun HomeRoute(
             val activeTotal = if (isBookshelfTab) totalBooks
             else minePager.listState.layoutInfo.totalItemsCount
             EInkPageArrows(
+                vertical = selectedTab == HomeTabs.MINE,
                 pageUpEnabled = activePager.canPageUp(),
                 pageDownEnabled = activePager.canPageDown(activeTotal),
                 onPageUp = { if (isBookshelfTab) pageUp() else minePageUp() },
@@ -482,7 +497,11 @@ internal fun HomeRoute(
                 }
         }
 
+        BackHandler(enabled = !covered && selectedTab != HomeTabs.BOOKSHELF) {
+            selectedTab = HomeTabs.BOOKSHELF
+        }
         HomeScreen(
+            onExploreBook = onExploreBook,
             selectedTab = selectedTab,
             onSelectTab = { target ->
                 // 面板仅属于书架界面：切到「我的」即收起（底部操作条在面板
@@ -508,7 +527,7 @@ internal fun HomeRoute(
             headerTitle = if (manageMode && selectedTab == HomeTabs.BOOKSHELF) {
                 "已选 ${selectedBookUrls.size} 本"
             } else if (selectedTab == HomeTabs.BOOKSHELF) {
-                uiState.scopeGroupName ?: HomeTabLabels[selectedTab]
+                (uiState.scopeGroupName ?: HomeTabLabels[selectedTab]) + " · $totalBooks 项"
             } else {
                 HomeTabLabels[selectedTab]
             },
@@ -690,12 +709,10 @@ internal fun HomeRoute(
                     onOpenLocalBookImport = onOpenLocalBookImport,
                     onOpenCacheManage = onOpenCacheManage,
                     onOpenLocalBackup = onOpenLocalBackup,
-                    onOpenExplore = onOpenExplore,
-                    onOpenRss = onOpenRss,
                     onOpenFullMode = onOpenFullMode,
                     onOpenThemeDebug = onOpenThemeDebug,
                 onOpenComponentGallery = onOpenComponentGallery,
-                inputEnabled = selectedTab != HomeTabs.BOOKSHELF && !covered
+                inputEnabled = selectedTab == HomeTabs.MINE && !covered
             )
             }
         )
@@ -927,6 +944,7 @@ internal fun HomeRoute(
  */
 @Composable
 internal fun HomeScreen(
+    onExploreBook: (ExploreBookUiModel) -> Unit = {},
     selectedTab: Int,
     onSelectTab: (Int) -> Unit,
     headerTitle: String,
@@ -951,6 +969,8 @@ internal fun HomeScreen(
     bookshelf: @Composable () -> Unit,
     mine: @Composable () -> Unit
 ) {
+    val feed = selectedTab == HomeTabs.EXPLORE || selectedTab == HomeTabs.RSS
+    val tabs = HomeTabs.available(EInkEngineRegistry.exploreEngine != null, EInkEngineRegistry.rssEngine != null)
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -962,7 +982,7 @@ internal fun HomeScreen(
         // 视图标题带「书架 /」面包屑前缀（titlePrefix，经 leading 槽整块
         // 按压反色）；右侧动作区（动作按钮新规格：撑满顶栏高、贴右屏、
         // 自带底部分隔线）；搜索图标常驻最右，两 Tab 同一角位
-        EInkTopBar(
+        if (!feed) EInkTopBar(
             title = headerTitle,
             onTitleClick = onTitleClick,
             titleClickLabel = titleClickLabel,
@@ -991,6 +1011,10 @@ internal fun HomeScreen(
                 if (!mineShown) SideEffect { mineShown = true }
                 HomePane(visible = selectedTab == HomeTabs.MINE) { mine() }
             }
+            when (selectedTab) {
+                HomeTabs.EXPLORE -> ExploreRoute(onBack = null, onOpenBook = onExploreBook)
+                HomeTabs.RSS -> RssRoute(onBack = null)
+            }
             // 内容浮层（书架分组选择面板等）：锚定内容区顶部，位于顶栏
             // 之下、底部操作栏之上，面板外点击收起
             // 不变量：浮层根节点须自带 zIndex > HomePane 可见态的 1f，才能绘制/命中最前
@@ -1007,16 +1031,20 @@ internal fun HomeScreen(
             )
         } else {
             EInkOperationBar(
-                tabs = HomeTabLabels.mapIndexed { index, label ->
+                distributeTabs = true,
+                showPageArrows = !feed,
+                tabs = tabs.map { index ->
+                    val label = HomeTabLabels[index]
                     val (iconRes, selectedIconRes) = HomeTabIcons[index]
                     EInkOperationTab(
                         icon = painterResource(iconRes),
                         selectedIcon = painterResource(selectedIconRes),
-                        contentDescription = label
+                        contentDescription = label,
+                        label = label,
                     )
                 },
-                selectedTabIndex = selectedTab,
-                onTabSelect = onSelectTab,
+                selectedTabIndex = tabs.indexOf(selectedTab),
+                onTabSelect = { onSelectTab(tabs[it]) },
                 pageArrows = pageArrows
             )
         }

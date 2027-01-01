@@ -44,10 +44,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
 
-/** 发现页（入口：「我的 → 发现页」）：选择启用的发现书源 → 分类 → 分页浏览。 */
+/** 发现页：选择启用的发现书源 → 分类 → 分页浏览。 */
 @Composable
 fun ExploreRoute(
-    onBack: () -> Unit,
+    onBack: (() -> Unit)?,
     onOpenBook: (ExploreBookUiModel) -> Unit = {},
 ) {
     val engine = EInkEngineRegistry.exploreEngine
@@ -59,12 +59,12 @@ fun ExploreRoute(
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 EInkText("当前宿主不支持发现页")
                 Spacer(modifier = Modifier.height(EInkSpacing.m))
-                EInkButton(text = "返回", onClick = onBack)
+                if (onBack != null) EInkButton(text = "返回", onClick = onBack)
             }
         }
         return
     }
-    val sources by engine.sources().collectAsStateWithLifecycle(initialValue = emptyList())
+    val sources by remember(engine) { engine.sources() }.collectAsStateWithLifecycle(initialValue = emptyList())
     val scope = rememberCoroutineScope()
     var sourceUrl by remember { mutableStateOf<String?>(null) }
     var kinds by remember { mutableStateOf<List<ExploreKindUiModel>>(emptyList()) }
@@ -88,7 +88,7 @@ fun ExploreRoute(
                 kind = list.firstOrNull()
                 status = if (list.isEmpty()) "该书源没有发现分类" else "共 ${list.size} 个分类"
             }
-            .onFailure { status = "加载分类失败：${it.localizedMessage ?: "未知错误"}" }
+            .onFailure { if (it is CancellationException) throw it else status = "加载分类失败：${it.localizedMessage ?: "未知错误"}" }
         loading = false
     }
     LaunchedEffect(sourceUrl, kind, page) {
@@ -97,7 +97,7 @@ fun ExploreRoute(
         loading = true; status = "正在加载第 $page 页…"
         try {
             val list = engine.explore(url, k.url, page)
-            books = list
+            books = list.distinctBy { it.origin to it.bookUrl }
             status = if (list.isEmpty()) "第 $page 页无内容" else "第 $page 页 · ${list.size} 本"
         } catch (e: CancellationException) {
             throw e
@@ -112,6 +112,7 @@ fun ExploreRoute(
     Column(modifier = Modifier.fillMaxSize().background(EInkTheme.colorScheme.background)) {
         EInkTopBar(
             title = "发现",
+            titleStyle = EInkTheme.typography.headlineMedium,
             onBack = onBack,
             actions = {
                 EInkButton(

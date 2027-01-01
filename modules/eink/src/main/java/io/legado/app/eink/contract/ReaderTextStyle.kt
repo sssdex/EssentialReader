@@ -272,4 +272,5 @@ data class ReaderTextStyle(
 
     /** 页脚下边距（dp）。 */
     val footerPaddingBottom: Int = 6,
+    val landscapeSpread: Boolean? = null,
 )

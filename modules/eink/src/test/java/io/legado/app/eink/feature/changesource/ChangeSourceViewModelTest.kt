@@ -113,6 +113,18 @@ class ChangeSourceViewModelTest {
     }
 
     @Test
+    fun onlyCurrentBookInCacheStartsFreshSearch() = runBlocking {
+        val engine = FakeChangeSourceEngine(cached = listOf(cachedResultOf("url-old", "origin-old")))
+        withRegistryPatched(engine) {
+            val viewModel = ChangeSourceViewModel(Application())
+            viewModel.load("url-old")
+            withTimeout(10_000) { engine.searchStarted.await() }
+            assertTrue(engine.searchCalls.isNotEmpty())
+            viewModel.stopSearch()
+        }
+    }
+
+    @Test
     fun `缓存为空时进入即发起全新搜索`() = runBlocking {
         val engine = FakeChangeSourceEngine(cached = emptyList())
         withRegistryPatched(engine) {

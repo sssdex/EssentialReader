@@ -24,7 +24,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.min
 import kotlin.time.Duration.Companion.milliseconds
@@ -62,8 +62,8 @@ data class ChangeSourceUiState(
 class ChangeSourceViewModel(application: Application) : AndroidViewModel(application) {
 
     companion object {
-        private const val SEARCH_TIMEOUT_MS = 30_000L
-        private const val PARALLELISM = 8
+        private const val SEARCH_TIMEOUT_MS = 20_000L
+        private const val PARALLELISM = 12
     }
 
     private val engine get() = EInkEngineRegistry.changeSourceEngine
@@ -101,7 +101,7 @@ class ChangeSourceViewModel(application: Application) : AndroidViewModel(applica
                 author = book.author,
                 checkAuthor = settings.changeSourceCheckAuthor,
             )
-            if (cached.isEmpty()) {
+            if (cached.none { it.bookUrl != book.bookUrl }) {
                 startSearch()
             } else {
                 val seen = HashSet<String>()
@@ -135,14 +135,14 @@ class ChangeSourceViewModel(application: Application) : AndroidViewModel(applica
             val checkAuthor = settings.changeSourceCheckAuthor
             _uiState.update { it.copy(totalSourceCount = sources.size) }
 
-            val semaphore = Semaphore(min(PARALLELISM, settings.threadCount))
+            val semaphore = Semaphore(min(PARALLELISM, settings.threadCount.coerceAtLeast(1)))
             val searched = AtomicInteger(0)
             coroutineScope {
                 sources.map { source ->
                     launch {
                         semaphore.withPermit {
                             try {
-                                withTimeout(SEARCH_TIMEOUT_MS.milliseconds) {
+                                withTimeoutOrNull(SEARCH_TIMEOUT_MS.milliseconds) {
                                     engine.searchSourceBook(
                                         source,
                                         book.name,
@@ -158,8 +158,9 @@ class ChangeSourceViewModel(application: Application) : AndroidViewModel(applica
                             } catch (_: Throwable) {
                                 // 单个书源失败不影响整体
                             }
-                            _uiState.update {
-                                it.copy(searchedCount = searched.incrementAndGet())
+                            val count = searched.incrementAndGet()
+                            if (count == 1 || count % 5 == 0 || count == sources.size) {
+                                _uiState.update { it.copy(searchedCount = maxOf(it.searchedCount, count)) }
                             }
                         }
                     }

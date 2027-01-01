@@ -492,7 +492,7 @@ private fun BookGridItem(
             }
         }
 
-        val titleStyle = EInkTheme.typography.titleSmall
+        val titleStyle = EInkTheme.typography.titleSmall.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
         val titleMaxLines = style.titleMaxLines.coerceIn(1, 5)
         val titleHeight = bookshelfGridTitleHeight(
             density = LocalDensity.current,
@@ -506,7 +506,7 @@ private fun BookGridItem(
                 book.name
             },
             style = titleStyle,
-            textAlign = TextAlign.Center,
+            textAlign = TextAlign.Start,
             maxLines = titleMaxLines,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
@@ -750,7 +750,7 @@ private fun GroupGridItem(
         )
         // 组名行数限制与书籍条目一致：宿主标题最大行数（1..5），
         // 最小高同 bookshelfGridTitleHeight 保证同行各列等高
-        val titleStyle = EInkTheme.typography.titleSmall
+        val titleStyle = EInkTheme.typography.titleSmall.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
         val titleMaxLines = style.titleMaxLines.coerceIn(1, 5)
         val titleHeight = bookshelfGridTitleHeight(
             density = LocalDensity.current,
@@ -760,7 +760,7 @@ private fun GroupGridItem(
         EInkText(
             text = group.name,
             style = titleStyle,
-            textAlign = TextAlign.Center,
+            textAlign = TextAlign.Start,
             maxLines = titleMaxLines,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier

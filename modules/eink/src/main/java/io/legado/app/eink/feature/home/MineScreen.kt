@@ -69,8 +69,6 @@ internal fun MineScreen(
     onOpenLocalBookImport: () -> Unit = {},
     onOpenCacheManage: () -> Unit = {},
     onOpenLocalBackup: () -> Unit = {},
-    onOpenExplore: () -> Unit = {},
-    onOpenRss: () -> Unit = {},
     onOpenFullMode: (() -> Unit)? = null,
     onOpenThemeDebug: () -> Unit = {},
     onOpenComponentGallery: () -> Unit = {},
@@ -107,20 +105,6 @@ internal fun MineScreen(
             )
         }
         item { EInkHorizontalDivider() }
-        // 备份与恢复：云端备份端口开放管理能力位才渲染（WebDAV 配置、
-        // 手动备份/恢复与同步阅读进度开关的模块内闭环入口，见
-        // WebDavSyncScreen——进度同步依赖 WebDAV 配置才生效，开关随迁该页）。
-        // 跳转条目相邻成组（字体设置/备份与恢复/翻页设置），其后为开关行
-        if (backupSyncEngine?.supportsWebDavManagement == true) {
-            item {
-                MineEntry(
-                    label = "备份与恢复",
-                    sublabel = "WebDAV 备份、恢复与进度同步",
-                    onClick = onOpenWebDavSync
-                )
-            }
-            item { EInkHorizontalDivider() }
-        }
         item {
             MineEntry(
                 label = "翻页设置",
@@ -137,32 +121,22 @@ internal fun MineScreen(
             )
         }
         item { EInkHorizontalDivider() }
+        if (backupSyncEngine?.supportsWebDavManagement == true) {
+            item {
+                MineEntry(
+                    label = "备份与恢复",
+                    sublabel = "WebDAV 备份、恢复与进度同步",
+                    onClick = onOpenWebDavSync
+                )
+            }
+            item { EInkHorizontalDivider() }
+        }
         if (EInkEngineRegistry.bookSourceEngine != null) {
             item {
                 MineEntry(
                     label = "书源管理",
                     sublabel = "导入、启停、分组与批量检测书源",
                     onClick = onOpenBookSource
-                )
-            }
-            item { EInkHorizontalDivider() }
-        }
-        if (EInkEngineRegistry.exploreEngine != null) {
-            item {
-                MineEntry(
-                    label = "发现页",
-                    sublabel = "按书源分类发现书籍",
-                    onClick = onOpenExplore
-                )
-            }
-            item { EInkHorizontalDivider() }
-        }
-        if (EInkEngineRegistry.rssEngine != null) {
-            item {
-                MineEntry(
-                    label = "订阅源",
-                    sublabel = "RSS 订阅文章列表与正文",
-                    onClick = onOpenRss
                 )
             }
             item { EInkHorizontalDivider() }
@@ -340,6 +314,6 @@ private fun MineEntry(
         onClick = onClick,
         supportingText = sublabel,
         headlineStyle = EInkTheme.typography.titleMedium,
-        contentPadding = PaddingValues(horizontal = EInkSpacing.m, vertical = EInkSpacing.m),
+        contentPadding = PaddingValues(horizontal = EInkSpacing.l, vertical = EInkSpacing.s),
     )
 }

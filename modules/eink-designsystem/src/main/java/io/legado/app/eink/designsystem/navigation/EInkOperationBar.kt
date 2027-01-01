@@ -14,6 +14,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.legado.app.eink.designsystem.content.EInkHorizontalDivider
@@ -86,6 +88,7 @@ fun EInkOperationBar(
     onPageDown: () -> Unit = {},
     pageArrows: (@Composable () -> Unit)? = null,
     showPageArrows: Boolean = true,
+    distributeTabs: Boolean = false,
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
         EInkHorizontalDivider()
@@ -106,6 +109,8 @@ fun EInkOperationBar(
                     navigationIcon?.invoke()
                     tabs.forEachIndexed { index, tab ->
                         EInkOperationBarIcon(
+                            modifier = (if (distributeTabs) Modifier.weight(1f) else Modifier)
+                                .semantics { selected = index == selectedTabIndex },
                             icon = tab.icon,
                             selectedIcon = tab.selectedIcon,
                             contentDescription = tab.contentDescription,
@@ -119,7 +124,7 @@ fun EInkOperationBar(
                         )
                     }
                     actions?.invoke()
-                    Spacer(modifier = Modifier.weight(1f))
+                    if (!distributeTabs) Spacer(modifier = Modifier.weight(1f))
                     if (showPageArrows) {
                         pageArrows?.invoke() ?: EInkPageArrows(
                             pageUpEnabled = pageUpEnabled,

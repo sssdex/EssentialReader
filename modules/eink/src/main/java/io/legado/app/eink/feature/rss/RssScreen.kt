@@ -43,9 +43,9 @@ import io.legado.app.eink.designsystem.theme.EInkTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-/** 订阅源（RSS）页（入口：「我的 → 订阅源」）：选源 → 分类 → 文章列表 → 正文。 */
+/** 订阅源（RSS）页：选源 → 分类 → 文章列表 → 正文。 */
 @Composable
-fun RssRoute(onBack: () -> Unit) {
+fun RssRoute(onBack: (() -> Unit)?) {
     val engine = EInkEngineRegistry.rssEngine
     if (engine == null) {
         Box(
@@ -55,12 +55,12 @@ fun RssRoute(onBack: () -> Unit) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 EInkText("当前宿主不支持订阅源")
                 Spacer(modifier = Modifier.height(EInkSpacing.m))
-                EInkButton(text = "返回", onClick = onBack)
+                if (onBack != null) EInkButton(text = "返回", onClick = onBack)
             }
         }
         return
     }
-    val sources by engine.sources().collectAsStateWithLifecycle(initialValue = emptyList())
+    val sources by remember(engine) { engine.sources() }.collectAsStateWithLifecycle(initialValue = emptyList())
     val scope = rememberCoroutineScope()
     var sourceUrl by remember { mutableStateOf<String?>(null) }
     var sorts by remember { mutableStateOf<List<RssSortUiModel>>(emptyList()) }
@@ -89,7 +89,7 @@ fun RssRoute(onBack: () -> Unit) {
                 sort = list.firstOrNull()
                 status = if (list.isEmpty()) "该订阅源没有分类" else "共 ${list.size} 个分类"
             }
-            .onFailure { status = "加载分类失败：${it.localizedMessage ?: "未知错误"}" }
+            .onFailure { if (it is CancellationException) throw it else status = "加载分类失败：${it.localizedMessage ?: "未知错误"}" }
         loading = false
     }
     LaunchedEffect(sourceUrl, sort, page) {
@@ -138,6 +138,7 @@ fun RssRoute(onBack: () -> Unit) {
 
     val currentArticle = detail
     if (currentArticle != null) {
+        androidx.activity.compose.BackHandler { detail = null }
         Column(modifier = Modifier.fillMaxSize().background(EInkTheme.colorScheme.background)) {
             EInkTopBar(title = "订阅文章", onBack = { detail = null })
             EInkHorizontalDivider()
@@ -188,6 +189,7 @@ fun RssRoute(onBack: () -> Unit) {
     Column(modifier = Modifier.fillMaxSize().background(EInkTheme.colorScheme.background)) {
         EInkTopBar(
             title = "订阅源",
+            titleStyle = EInkTheme.typography.headlineMedium,
             onBack = onBack,
             actions = {
                 EInkButton(

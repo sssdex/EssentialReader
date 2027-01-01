@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -40,6 +41,7 @@ fun EInkPageArrows(
     onPageDown: () -> Unit,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    vertical: Boolean = false,
 ) {
     val scheme = EInkTheme.colorScheme
     val touchTarget = if (compact) CompactArrowTouchTarget else ArrowTouchTarget
@@ -68,6 +70,7 @@ fun EInkPageArrows(
             buttonWidth = buttonWidth,
             touchTarget = touchTarget,
             iconSize = iconSize,
+            vertical = vertical,
         )
         if (!compact) {
             Box(
@@ -85,6 +88,7 @@ fun EInkPageArrows(
             buttonWidth = buttonWidth,
             touchTarget = touchTarget,
             iconSize = iconSize,
+            vertical = vertical,
         )
     }
 }
@@ -98,6 +102,7 @@ private fun PageArrowIcon(
     buttonWidth: Dp,
     touchTarget: Dp,
     iconSize: Dp,
+    vertical: Boolean,
 ) {
     // 按压反色块原语（120ms 最短保持 + 配色解析内聚，规范 §35）
     EInkPressBlock(
@@ -111,7 +116,7 @@ private fun PageArrowIcon(
         Image(
             painter = painterResource(iconRes),
             contentDescription = contentDescription,
-            modifier = Modifier.size(iconSize),
+            modifier = Modifier.size(iconSize).rotate(if (vertical) 90f else 0f),
             colorFilter = ColorFilter.tint(colors.contentColor)
         )
     }

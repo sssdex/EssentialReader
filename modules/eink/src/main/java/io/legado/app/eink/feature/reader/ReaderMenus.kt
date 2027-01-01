@@ -315,7 +315,7 @@ private fun SourceMenuActionRow(
  * 图标沿用 View 版：目录 ic_toc、进度与翻页 ic_progress（水平滑杆
  * 旋钮，Material commit）、排版（View 版"界面"）ic_interface_setting、
  * 其它（设置）ic_settings、返回统一 arrow_back：关闭设置面板 → 退出
- * 阅读。五枚图标复用 [EInkOperationBarIcon]，居左连续排列、贴屏幕
+ * 阅读。五枚图标复用 [EInkOperationBarIcon]，等宽排列、贴屏幕
  * 左缘；设置面板打开期间操作条保持可见：排版/其它按钮呈选中态
  * （无素材对，回落实心色块），面板在操作条上方展开（覆盖层按
  * [ReaderBottomBarInset] 避让）。边距调整弹框例外：操作条整体隐藏，
@@ -341,6 +341,7 @@ internal fun ReaderBottomBar(
         ) {
             // 分层返回：关闭设置面板 → 退出阅读
             EInkOperationBarIcon(
+                modifier = Modifier.weight(1f),
                 icon = painterResource(DesignSystemR.drawable.eink_ic_arrow_back),
                 contentDescription = "返回",
                 label = "返回",
@@ -379,13 +380,13 @@ internal fun ReaderBottomBar(
 
 /**
  * 底部操作条图标按钮：复用 [EInkOperationBarIcon] 默认尺寸（高度撑满
- * 操作条，宽度自适应 min(屏幕宽/6, 1.7 倍高)，24dp 图标 + 12sp 标签
+ * 操作条，五项均分可用宽度，24dp 图标 + 12sp 标签
  * 竖排，2026-12-20 UX 改版）。
  * 按下瞬时反色；选中无素材对，回落实心色块 + 反白图标与标签（规范
  * §35/§42），按压瞬时覆盖选中。
  */
 @Composable
-private fun BottomIconAction(
+private fun androidx.compose.foundation.layout.RowScope.BottomIconAction(
     iconRes: Int,
     contentDescription: String,
     label: String,
@@ -393,6 +394,7 @@ private fun BottomIconAction(
     onClick: () -> Unit,
 ) {
     EInkOperationBarIcon(
+        modifier = Modifier.weight(1f),
         icon = painterResource(iconRes),
         contentDescription = contentDescription,
         label = label,
@@ -614,9 +616,34 @@ internal fun ReaderLayoutPanel(
     actions: ReaderTypographyActions,
     onOpenTypography: () -> Unit,
     onOpenMargins: () -> Unit,
+    onTipPreset: (ReaderTipPreset) -> Unit,
+    onToggleSpread: () -> Unit,
 ) {
     val chineseConverterSupported =
         io.legado.app.eink.contract.EInkEngineRegistry.globalSettings.supportsChineseConverter
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = EInkSpacing.s),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(EInkSpacing.s),
+    ) {
+        EInkText(text = stringResource(R.string.eink_tip_preset), style = EInkTheme.typography.bodyMedium)
+        ReaderTipPreset.entries.forEach { preset ->
+            EInkButton(
+                text = stringResource(when (preset) {
+                    ReaderTipPreset.SIMPLE -> R.string.eink_tip_simple
+                    ReaderTipPreset.PROGRESS -> R.string.eink_tip_progress
+                    ReaderTipPreset.DETAIL -> R.string.eink_tip_detail
+                }),
+                modifier = Modifier.weight(1f),
+                height = 44.dp,
+                selected = preset.applyTo(view.style) == view.style,
+                onClick = { onTipPreset(preset) },
+            )
+        }
+    }
+    view.style.landscapeSpread?.let {
+        ToggleRow(label = stringResource(R.string.eink_landscape_spread), checked = it, onToggle = onToggleSpread)
+    }
     ReaderQuickFontRow(selection = view.style.bodyFont, actions = actions)
     quickTypographyRows(view, chineseConverterSupported).forEach { row ->
         key(row) {

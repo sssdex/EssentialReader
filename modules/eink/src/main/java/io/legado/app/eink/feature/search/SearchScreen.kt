@@ -291,7 +291,7 @@ fun SearchRoute(
                         onPageDown = pageDown
                     )
 
-                    showEmptyResult -> EInkEmptyState(text = "无搜索结果")
+                    showEmptyResult -> EInkEmptyState(text = uiState.searchFailure ?: "无搜索结果")
                     else -> EInkEmptyState(text = "输入书名开始搜索")
                 }
             }

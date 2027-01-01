@@ -204,20 +204,22 @@ fun hitTest(
     measure: (String) -> Float,
 ): ReaderTextHit? {
     if (snapshot.lines.isEmpty()) return null
-    // 定行：取行盒中心距 y 最近的行，距离超过半行高视为未命中
+    // Lines in opposite columns share the same y range. Resolve the column first.
     var best = -1
-    var bestDistance = Float.MAX_VALUE
+    var bestX = Float.MAX_VALUE
+    var bestY = Float.MAX_VALUE
     snapshot.lines.forEachIndexed { index, line ->
-        val center = (line.top + line.bottom) / 2f
-        val distance = kotlin.math.abs(y - center)
-        if (distance < bestDistance) {
+        if (y < line.top || y > line.bottom || line.chunks.isEmpty()) return@forEachIndexed
+        val dx = maxOf(0f, line.x.first() - x, x - line.x.last() - measure(line.chunks.last()))
+        val dy = kotlin.math.abs(y - (line.top + line.bottom) / 2f)
+        if (dx < bestX || (dx == bestX && dy < bestY)) {
             best = index
-            bestDistance = distance
+            bestX = dx
+            bestY = dy
         }
     }
+    if (best < 0) return null
     val line = snapshot.lines[best]
-    val halfHeight = (line.bottom - line.top) / 2f
-    if (bestDistance > halfHeight) return null
     return ReaderTextHit(best, hitCharInLine(line, x, measure))
 }
 

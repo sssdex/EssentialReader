@@ -117,6 +117,7 @@ data class SearchUiState(
     val isSearching: Boolean = false,
     val searched: Boolean = false,
     val isEmptyResult: Boolean = false,
+    val searchFailure: String? = null,
     /** 书源维度搜索进展（已完成源数），搜索中顶部提示用。 */
     val searchedSources: Int = 0,
     /** 参与搜索的书源总数。 */
@@ -180,7 +181,15 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
             }
 
             override fun onSearchCancel(exception: Throwable?) {
-                _uiState.update { it.copy(isSearching = false) }
+                // Do not display raw network exceptions containing private request URLs.
+                _uiState.update { state ->
+                    val failed = exception != null && state.results.isEmpty()
+                    state.copy(
+                        isSearching = false,
+                        isEmptyResult = failed,
+                        searchFailure = if (failed) "搜索失败，请检查网络及书源管理中的启用状态" else null,
+                    )
+                }
             }
         }
     )
@@ -220,7 +229,10 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
                 results = emptyList(),
                 searched = true,
                 isSearching = true,
-                isEmptyResult = false
+                isEmptyResult = false,
+                searchFailure = null,
+                searchedSources = 0,
+                totalSources = 0,
             )
         }
         viewModelScope.launch {

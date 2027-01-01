@@ -1188,6 +1188,17 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application),
     /** 文字两端对齐 / 文字底部对齐：宿主**全局**阅读设置，不随书。 */
     fun setBodyFullJustify(value: Boolean) = applyStyleChange { it.copy(bodyFullJustify = value) }
 
+    internal fun applyTipPreset(preset: ReaderTipPreset) {
+        val current = _uiState.value.style
+        if (preset.applyTo(current) == current) return
+        applyStyleChange(preset::applyTo)
+        updateTipInfo()
+    }
+
+    internal fun toggleLandscapeSpread() = applyStyleChange {
+        it.copy(landscapeSpread = it.landscapeSpread?.not())
+    }
+
     fun setBodyBottomJustify(value: Boolean) = applyStyleChange { it.copy(bodyBottomJustify = value) }
 
     // ---- 标题留白与行距 ----

@@ -92,7 +92,7 @@ fun BookSourceManageRoute(
         return
     }
 
-    val sources by engine.sourceEntries().collectAsStateWithLifecycle(initialValue = emptyList())
+    val sources by remember(engine) { engine.sourceEntries() }.collectAsStateWithLifecycle(initialValue = emptyList())
     val checkFlow = remember(engine) { engine.checkState() }
     val checkState by (checkFlow ?: remember { flowOf(null) })
         .collectAsStateWithLifecycle(initialValue = null)
@@ -210,10 +210,9 @@ fun BookSourceManageRoute(
     }
 
     val groups = remember(sources) { allSourceGroups(sources) }
-    val visible = remember(sources, query, groupFilter) {
-        filterBookSources(sources, query, groupFilter)
-    }
-    val enabledCount = sources.count { it.enabled }
+    val grouped = remember(sources, groupFilter) { filterBookSources(sources, "", groupFilter) }
+    val visible = remember(grouped, query) { matchSourceQuery(grouped, query) }
+    val enabledCount = remember(sources) { sources.count { it.enabled } }
     val selectedUrls = if (selecting) selected.toList() else emptyList()
     val checkBusy = checkState?.running == true
 

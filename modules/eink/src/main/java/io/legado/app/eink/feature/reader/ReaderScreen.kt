@@ -1196,6 +1196,8 @@ fun ReaderRoute(
                             actions = typographyActions,
                             onOpenTypography = { showTypographyDialog = true },
                             onOpenMargins = { showMarginDialog = true },
+                            onTipPreset = viewModel::applyTipPreset,
+                            onToggleSpread = viewModel::toggleLandscapeSpread,
                         )
                     }
 

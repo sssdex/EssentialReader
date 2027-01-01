@@ -26,4 +26,9 @@
     <string name="eink_reader_pay_refreshed">购买成功，正在刷新本章</string>
     <string name="eink_reader_pay_failed">购买操作失败：%1$s</string>
     <string name="eink_reader_pay_busy">正在执行购买操作</string>
+    <string name="eink_tip_preset">页眉页脚</string>
+    <string name="eink_tip_simple">简洁</string>
+    <string name="eink_tip_progress">进度</string>
+    <string name="eink_tip_detail">详细</string>
+    <string name="eink_landscape_spread">横屏双页</string>
 </resources>

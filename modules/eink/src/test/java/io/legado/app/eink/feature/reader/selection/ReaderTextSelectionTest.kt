@@ -45,6 +45,14 @@ private fun snapshot(vararg lines: ReaderPageLine) = ReaderPageSnapshot(
 )
 
 class ReaderTextSelectionTest {
+    @Test
+    fun rightColumnWinsEvenWithSlightBaselineOffset() {
+        val left = line("left", positions = intArrayOf(0))
+        val right = line("right", positions = intArrayOf(4), top = 31f, bottom = 71f)
+        right.x[0] = 200f
+        assertEquals(ReaderTextHit(1, 2), hitTest(snapshot(left, right), 225f, 50f, measure))
+    }
+
 
     @Test
     fun `命中测试按行盒定行按前缀宽度定字符`() {

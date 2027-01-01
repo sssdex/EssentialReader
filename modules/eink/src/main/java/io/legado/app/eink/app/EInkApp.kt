@@ -275,11 +275,14 @@ fun EInkApp(
                                 onOpenBookSource = {
                                     controller.navigate(EInkScreen.BookSource)
                                 },
-                                onOpenExplore = {
-                                    controller.navigate(EInkScreen.Explore)
-                                },
-                                onOpenRss = {
-                                    controller.navigate(EInkScreen.Rss)
+                                onExploreBook = { book ->
+                                    controller.navigate(
+                                        EInkScreen.BookDetail(
+                                            name = book.name,
+                                            author = book.author,
+                                            bookUrl = book.bookUrl,
+                                        )
+                                    )
                                 },
                                 onOpenThemeDebug = {
                                     controller.navigate(EInkScreen.ThemeDebug)
