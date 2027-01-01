@@ -8,6 +8,7 @@ import io.legado.app.data.entities.BookGroup
 import io.legado.app.data.entities.BookSource
 import io.legado.app.domain.gateway.BookshelfSettingsGateway
 import io.legado.app.domain.gateway.DownloadCacheSettingsGateway
+import io.legado.app.domain.usecase.DeleteBooksUseCase
 import io.legado.app.eink.contract.BookshelfEngine
 import io.legado.app.eink.contract.BookshelfItemUiModel
 import io.legado.app.eink.contract.BookshelfStyle
@@ -29,6 +30,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.withContext
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import kotlin.coroutines.cancellation.CancellationException
@@ -46,6 +48,7 @@ internal object BookshelfEngineImpl : BookshelfEngine, KoinComponent {
 
     private val downloadCacheSettingsGateway: DownloadCacheSettingsGateway by inject()
     private val bookshelfSettingsGateway: BookshelfSettingsGateway by inject()
+    private val deleteBooksUseCase: DeleteBooksUseCase by inject()
 
     override fun observeShelf(): Flow<List<BookshelfItemUiModel>> =
         combine(
@@ -84,6 +87,12 @@ internal object BookshelfEngineImpl : BookshelfEngine, KoinComponent {
     override suspend fun deleteBooksNotInBookshelf() {
         appDb.bookDao.deleteNotShelfBook()
     }
+
+    override suspend fun deleteBooks(bookUrls: Set<String>): List<String> =
+        withContext(Dispatchers.IO) {
+            if (bookUrls.isEmpty()) return@withContext emptyList()
+            deleteBooksUseCase.execute(bookUrls, deleteOriginal = false)
+        }
 
     override suspend fun updatableBooks(groupId: Long): List<BookshelfItemUiModel> {
         // 书单口径镜像 BookshelfGroupEngineImpl.observeGroupBooks：用户组走

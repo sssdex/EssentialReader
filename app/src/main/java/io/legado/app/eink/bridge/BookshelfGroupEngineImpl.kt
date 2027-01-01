@@ -345,6 +345,13 @@ internal object BookshelfGroupEngineImpl : BookshelfGroupEngine, KoinComponent {
         bookGroupMutationGateway.deleteGroup(groupId)
     }
 
+    override suspend fun moveBooksToGroup(bookUrls: Set<String>, groupId: Long) {
+        if (bookUrls.isEmpty()) return
+        withContext(Dispatchers.IO) {
+            updateBooksGroupUseCase.replaceGroup(bookUrls, groupId.coerceAtLeast(0L))
+        }
+    }
+
     override suspend fun setBookGroupMembership(bookUrl: String, groupId: Long, member: Boolean) {
         require(groupId > 0) { "系统筛选器不支持归书" }
         updateBooksGroupUseCase.updateGroups(setOf(bookUrl)) { old ->
