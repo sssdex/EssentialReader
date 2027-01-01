@@ -124,7 +124,7 @@ internal fun HomeRoute(
     onBookClick: (String) -> Unit,
     onBookLongClick: (BookshelfItemUiModel) -> Unit,
     onSearch: () -> Unit,
-    onOpenFullMode: () -> Unit = {},
+    onOpenFullMode: (() -> Unit)? = null,
     onOpenFontSettings: () -> Unit = {},
     onOpenWebDavSync: () -> Unit = {},
     onOpenPagingSettings: () -> Unit = {},

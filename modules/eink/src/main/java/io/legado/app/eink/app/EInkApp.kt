@@ -82,7 +82,7 @@ import io.legado.app.eink.feature.toc.TocRoute
 fun EInkApp(
     initialReaderBookUrl: String? = null,
     // 宿主注入的引擎能力出口："退出到完整模式"
-    onExitToFullMode: () -> Unit,
+    onExitToFullMode: (() -> Unit)?,
     controller: EInkNavController = EInkNavController.remember(
         initialStack(initialReaderBookUrl)
     ),

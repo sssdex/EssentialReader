@@ -33,7 +33,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /**
- * E-Ink 单 Activity 入口模板基类——宿主差异的全部剩余面 = 两个抽象钩子
+ * E-Ink 单 Activity 入口模板基类——宿主差异的全部剩余面 = 装配钩子和可选退出钩子
  * （[onInstallEngines] 与 [onExitToFullMode]）加一个可选字体钩子
  * （[uiFontFamily]，默认跟随平台默认字体）。
  *
@@ -123,7 +123,10 @@ abstract class EInkHostActivity : AppCompatActivity() {
      *
      * @param context 组合内取得的 Context（启动跳转用）。
      */
-    protected abstract fun onExitToFullMode(context: Context)
+    protected open fun onExitToFullMode(context: Context) = Unit
+
+    /** 旧双模式宿主默认保留出口。单模式宿主关闭后不创建菜单项。 */
+    protected open val supportsFullMode: Boolean get() = true
 
     /**
      * E-Ink 界面全局 UI 字体（可选宿主钩子③，默认 null = 平台默认字体，
@@ -219,7 +222,7 @@ abstract class EInkHostActivity : AppCompatActivity() {
                 ) {
                     EInkRoot(
                         initialReaderBookUrl = initialReaderBookUrl,
-                        exitToFullMode = ::onExitToFullMode,
+                        exitToFullMode = if (supportsFullMode) ::onExitToFullMode else null,
                     )
                 }
             }
@@ -344,8 +347,8 @@ internal fun resolveEInkDarkTheme(uiMode: Int): Boolean =
 private fun EInkRoot(
     /** 直达最近阅读的 bookUrl（defaultToRead 关闭或无最近阅读为 null）。 */
     initialReaderBookUrl: String?,
-    /** 宿主退出出口（透传基类抽象钩子）。 */
-    exitToFullMode: (Context) -> Unit,
+    /** 宿主退出出口（单模式宿主为 null）。 */
+    exitToFullMode: ((Context) -> Unit)?,
 ) {
     val scheme = EInkTheme.colorScheme
 
@@ -371,7 +374,7 @@ private fun EInkRoot(
     ) {
         EInkApp(
             initialReaderBookUrl = initialReaderBookUrl,
-            onExitToFullMode = { exitToFullMode(context) },
+            onExitToFullMode = exitToFullMode?.let { exit -> { exit(context) } },
         )
     }
 }

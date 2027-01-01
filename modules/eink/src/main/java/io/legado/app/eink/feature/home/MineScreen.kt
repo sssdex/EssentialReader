@@ -63,7 +63,7 @@ internal fun MineScreen(
     onOpenFontSettings: () -> Unit = {},
     onOpenWebDavSync: () -> Unit = {},
     onOpenPagingSettings: () -> Unit = {},
-    onOpenFullMode: () -> Unit = {},
+    onOpenFullMode: (() -> Unit)? = null,
     onOpenThemeDebug: () -> Unit = {},
     onOpenComponentGallery: () -> Unit = {},
     // 分页输入（滑动+音量键）激活态：首页双 Tab 常驻组合，以当前 Tab
@@ -218,8 +218,10 @@ internal fun MineScreen(
                 )
             }
         }
-        item { EInkHorizontalDivider() }
-        item { MineEntry(label = "完整模式", onClick = onOpenFullMode) }
+        if (onOpenFullMode != null) {
+            item { EInkHorizontalDivider() }
+            item { MineEntry(label = "完整模式", onClick = onOpenFullMode) }
+        }
         if (BuildConfig.DEBUG) {
             // 调试入口仅 debug 变体展示（编译期常量，release 中整个分支被移除）
             item { EInkHorizontalDivider() }

@@ -50,15 +50,16 @@
    对齐（本仓：封面开关快照）。升级模块后，install 新增的可选端口参数
    默认 null——须在装配点显式传入，否则对应 UI 入口静默消失（整体替换
    语义不保留旧装配的可选端口）。
-4. **写入口子类**：继承本目录的 [EInkHostActivity]（入口模板基类），
-   实现两个钩子：
+4. **写入口子类**：继承本目录的 [EInkHostActivity]（入口模板基类）。
+   纯墨水屏宿主覆写 `supportsFullMode = false`，无需实现退出回调，“我的”不显示该行。
+   兼容已有双模式宿主，默认值为 true，双模式示例如下：
    ```kotlin
    class EInkMainActivity : EInkHostActivity() {
        override fun onInstallEngines() = EInkBridge.install()
        override fun onExitToFullMode(context: Context) { /* 关分流开关 + CLEAR_TASK 跳完整模式 */ }
    }
    ```
-5. **Manifest**：注册入口子类（无桌面图标，由宿主流入点进入）：
+5. **Manifest**：单模式将入口子类注册为唯一导出的 MAIN/LAUNCHER。双模式由宿主流入：
    ```xml
    <activity
        android:name=".eink.EInkMainActivity"
