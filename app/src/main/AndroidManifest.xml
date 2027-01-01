@@ -40,11 +40,14 @@
         <profileable
             android:shell="true"
             tools:targetApi="q" />
+        <!-- 类定义在 core/comic 变体源集（P0）：lint 的 Instantiatable 在变体源集下误报，抑制之；
+             实际类继承 ReaderHostActivity（继承 EInkHostActivity : AppCompatActivity），核心变体清单覆盖 label/exported。 -->
         <activity
             android:name=".eink.EInkMainActivity"
             android:label="@string/my_eink_mode"
             android:configChanges="locale|layoutDirection|orientation|screenSize|smallestScreenSize|screenLayout|uiMode"
-            android:windowSoftInputMode="adjustResize" />
+            android:windowSoftInputMode="adjustResize"
+            tools:ignore="Instantiatable" />
         <!-- 授权界面 -->
         <activity
             android:name="io.legado.app.lib.permission.PermissionActivity"
