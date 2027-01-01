@@ -231,6 +231,7 @@ object EInkBridge {
             backupSyncEngine = if (BuildConfig.EINK_ONLY) null else BackupSyncEngineImpl,
             bookSourceEngine = BookSourceEngineImpl,
             replaceRuleEngine = ReplaceRuleEngineImpl,
+            localBookImportEngine = LocalBookImportEngineImpl,
         )
         // 封面开关为快照状态缓存：每次进入 E-Ink 与宿主设置快照对齐，
         // 防止完整模式（或上一会话）修改后的陈旧值
