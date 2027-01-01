@@ -62,6 +62,7 @@ object EInkEngineRegistry {
     private var _bookSourceEngine: BookSourceEngine? = null
     private var _replaceRuleEngine: ReplaceRuleEngine? = null
     private var _localBookImportEngine: LocalBookImportEngine? = null
+    private var _bookSearchEngine: BookSearchEngine? = null
 
     /** 模块自有的按键枢纽（非宿主端口）：每次 install 重置，丢弃陈旧 handler。 */
     private var _keyEventHub = EInkKeyEventHub()
@@ -166,6 +167,14 @@ object EInkEngineRegistry {
     val localBookImportEngine: LocalBookImportEngine?
         get() = _localBookImportEngine
 
+    /**
+     * 正文搜索端口——**可选**端口：未注册 = 宿主无全书内容搜索能力，
+     * 阅读页顶栏「搜索」入口不渲染，不参与 install 必填校验，
+     * 见 [BookSearchEngine] 接口 KDoc。
+     */
+    val bookSearchEngine: BookSearchEngine?
+        get() = _bookSearchEngine
+
     /** 模块自有按键枢纽（入口基类分发、阅读页注册处理器；恒可用）。 */
     val keyEventHub: EInkKeyEventHub
         get() = _keyEventHub
@@ -222,6 +231,8 @@ object EInkEngineRegistry {
      *   无净化规则能力时不传，「我的 → 替换净化」入口不渲染）。
      * @param localBookImportEngine 本地书籍导入端口实现（可选，默认 null：
      *   宿主无本地导入能力时不传，「我的 → 导入本地书籍」入口不渲染）。
+     * @param bookSearchEngine 正文搜索端口实现（可选，默认 null：宿主无
+     *   全书内容搜索能力时不传，阅读页顶栏「搜索」入口不渲染）。
      */
     fun install(
         globalSettings: GlobalSettings,
@@ -240,6 +251,7 @@ object EInkEngineRegistry {
         bookSourceEngine: BookSourceEngine? = null,
         replaceRuleEngine: ReplaceRuleEngine? = null,
         localBookImportEngine: LocalBookImportEngine? = null,
+        bookSearchEngine: BookSearchEngine? = null,
     ) {
         _globalSettings = globalSettings
         _bookshelfEngine = bookshelfEngine
@@ -257,6 +269,7 @@ object EInkEngineRegistry {
         _bookSourceEngine = bookSourceEngine
         _replaceRuleEngine = replaceRuleEngine
         _localBookImportEngine = localBookImportEngine
+        _bookSearchEngine = bookSearchEngine
         _keyEventHub = EInkKeyEventHub()
         _wheelHub = EInkWheelHub()
     }

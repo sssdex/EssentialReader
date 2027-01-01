@@ -40,6 +40,12 @@ sealed interface EInkScreen {
     /** 阅读器（复用 View 版 ReadBook/ChapterProvider 渲染引擎） */
     data class Reader(val bookUrl: String) : EInkScreen
 
+    /**
+     * 正文搜索（入口：阅读页顶栏「搜索」）：在当前书的全部章节中搜索关键词
+     * （支持正则），逐章渐进展示命中；点结果跳转到对应章节与位置并返回阅读页。
+     */
+    data class BookSearch(val bookUrl: String) : EInkScreen
+
     /** 换源（跨书源搜索并切换当前书籍来源） */
     data class ChangeSource(val bookUrl: String) : EInkScreen
 

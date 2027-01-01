@@ -99,6 +99,7 @@ internal fun ReaderTopBar(
     onRefresh: () -> Unit,
     onOpenCachePanel: () -> Unit,
     onToggleBookmark: () -> Unit,
+    onOpenSearch: () -> Unit = {},
 ) {
     // 通用顶栏（贴右动作模式）：书名可点击进详情（按压反色、背景贴
     // 屏幕左缘、禁用中灰），动作按钮直接使用 EInkOperationBarIcon
@@ -127,6 +128,12 @@ internal fun ReaderTopBar(
                     contentDescription = if (bookmarkBadge) "移除书签" else "添加书签",
                 )
             }
+            EInkOperationBarIcon(
+                icon = painterResource(R.drawable.eink_ic_search),
+                contentDescription = "搜索正文",
+                label = "搜索",
+                onClick = onOpenSearch,
+            )
             EInkOperationBarIcon(
                 icon = painterResource(R.drawable.eink_ic_exchange),
                 contentDescription = "换源",

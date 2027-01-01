@@ -55,6 +55,7 @@ import io.legado.app.eink.designsystem.navigation.LocalOperationBarLabelsEnabled
 import io.legado.app.eink.designsystem.theme.EInkSpacing
 import io.legado.app.eink.designsystem.theme.EInkTheme
 import io.legado.app.eink.feature.bookdetail.BookDetailRoute
+import io.legado.app.eink.feature.booksearch.BookSearchRoute
 import io.legado.app.eink.feature.changesource.ChangeSourceRoute
 import io.legado.app.eink.feature.home.FontSettingsRoute
 import io.legado.app.eink.feature.home.HomeRoute
@@ -293,6 +294,10 @@ fun EInkApp(
                             },
                             // 「高亮规则」跳转格：进入墨水屏自有的规则管理页
                             onOpenHighlightRules = { controller.navigate(EInkScreen.HighlightRules) },
+                            // 顶栏「搜索」：正文搜索（会话书为当前书，结果点击跳回阅读页）
+                            onOpenBookSearch = { bookUrl ->
+                                controller.navigate(EInkScreen.BookSearch(bookUrl))
+                            },
                         )
                     } else {
                         // 其余界面统一避让系统栏（同位置 1 的快照口径）
@@ -359,6 +364,13 @@ fun EInkApp(
                                                 controller.replaceTop(EInkScreen.Reader(screen.bookUrl))
                                             }
                                         }
+                                    )
+                                }
+
+                                is EInkScreen.BookSearch -> {
+                                    BookSearchRoute(
+                                        bookUrl = screen.bookUrl,
+                                        onBack = { controller.pop() },
                                     )
                                 }
 

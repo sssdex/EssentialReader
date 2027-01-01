@@ -198,6 +198,7 @@ fun ReaderRoute(
     onOpenDetail: (name: String, author: String, bookUrl: String) -> Unit,
     onOpenFontSettings: (ReaderFontArea) -> Unit,
     onOpenHighlightRules: () -> Unit,
+    onOpenBookSearch: (String) -> Unit = {},
     viewModel: ReaderViewModel = viewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -1045,6 +1046,10 @@ fun ReaderRoute(
                     onOpenDetail(uiState.bookName, uiState.bookAuthor, uiState.bookUrl)
                 }
             },
+            onOpenSearch = {
+                viewModel.hideControls()
+                onOpenBookSearch(uiState.bookUrl.ifEmpty { bookUrl })
+            },
             onRefresh = viewModel::refreshChapter,
             onOpenCachePanel = { panel = ReaderPanel.CACHE },
             onTogglePageBookmark = onPageBookmarkToggle,
@@ -1594,6 +1599,7 @@ internal fun ReaderScreen(
     onOpenToc: () -> Unit,
     onChangeSource: () -> Unit,
     onOpenDetail: () -> Unit,
+    onOpenSearch: () -> Unit,
     onRefresh: () -> Unit,
     onOpenCachePanel: () -> Unit,
     onTogglePageBookmark: () -> Unit,
@@ -2293,6 +2299,7 @@ internal fun ReaderScreen(
                         onRefresh = onRefresh,
                         onOpenCachePanel = onOpenCachePanel,
                         onToggleBookmark = onTogglePageBookmark,
+                        onOpenSearch = onOpenSearch,
                     )
                     // 书源信息行（「其它设置 → 显示书源信息」开启时）：左当前
                     // 章节名、右书源名；具备登录/付费能力时书源名可点开下拉
