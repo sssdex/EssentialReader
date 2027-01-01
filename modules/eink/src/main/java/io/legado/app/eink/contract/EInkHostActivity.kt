@@ -233,6 +233,7 @@ abstract class EInkHostActivity : AppCompatActivity() {
                     EInkRoot(
                         initialReaderBookUrl = initialReaderBookUrl,
                         exitToFullMode = if (supportsFullMode) ::onExitToFullMode else null,
+                        refreshController = refreshController,
                     )
                 }
             }
@@ -359,11 +360,19 @@ private fun EInkRoot(
     initialReaderBookUrl: String?,
     /** 宿主退出出口（单模式宿主为 null）。 */
     exitToFullMode: ((Context) -> Unit)?,
+    /** 设备刷新控制器（文石原生刷新需绑定组合根视图）。 */
+    refreshController: DeviceRefreshController,
 ) {
     val scheme = EInkTheme.colorScheme
 
     // 系统栏图标外观随主题底色切换：亮底 → 深色图标；暗底 → 浅色图标
     val view = LocalView.current
+
+    // 文石原生刷新落点：组合根视图（AndroidComposeView）承载刷新模式
+    DisposableEffect(view, refreshController) {
+        refreshController.attachTargetView(view)
+        onDispose { refreshController.detachTargetView(view) }
+    }
     DisposableEffect(scheme.background) {
         val window = (view.context as? Activity)?.window
         if (window != null) {

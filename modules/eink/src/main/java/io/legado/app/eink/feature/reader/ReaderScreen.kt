@@ -156,9 +156,6 @@ private data class ReaderMarkingBar(
  *
  * 保存时按内容判类型：note 非空 = 想法（虚线），清空 = 划线（实线）。
  */
-/** 连续翻页多少页触发一次全刷（清残影；章末/图片页另行全刷）。 */
-private const val FULL_REFRESH_PAGE_INTERVAL = 6
-
 @Stable
 private data class ReaderThoughtDraft(
     val markingId: String?,
@@ -294,8 +291,10 @@ fun ReaderRoute(
     val latestScreensaverRequest by rememberUpdatedState(screensaverRequest)
 
     // 墨水屏刷新编排：每 N 页全刷、章末全刷、含图片页全刷、覆盖层/弹框变化快速刷新。
-    // 控制器按设备能力探测（系统 eink 服务 / 可写 sysfs 节点）自动选择后端，无接口时 no-op。
+    // 控制器按设备能力探测（文石原生 / 系统 eink 服务 / 可写 sysfs 节点）自动选择后端，
+    // 无接口时 no-op；总开关与全刷间隔在「我的 → 刷新设置」页配置。
     val refreshController = LocalEInkRefreshController.current
+    val refreshSettings = EInkEngineRegistry.globalSettings
     var pagesSinceFullRefresh by remember { mutableIntStateOf(0) }
     var refreshChapterMarker by remember { mutableIntStateOf(-1) }
     LaunchedEffect(uiState.chapterIndex, uiState.pageIndex, uiState.pageCount, uiState.pageVersion) {
@@ -303,6 +302,7 @@ fun ReaderRoute(
         val chapterChanged = refreshChapterMarker != -1 && refreshChapterMarker != uiState.chapterIndex
         refreshChapterMarker = uiState.chapterIndex
         val chapterLastPage = uiState.pageCount > 0 && uiState.pageIndex >= uiState.pageCount - 1
+        val fullInterval = refreshSettings.fullRefreshPageInterval
         when {
             chapterChanged || chapterLastPage || page.images.isNotEmpty() -> {
                 refreshController.requestRefresh(EInkRefreshIntent.FullRedraw)
@@ -310,7 +310,7 @@ fun ReaderRoute(
             }
             else -> {
                 pagesSinceFullRefresh++
-                if (pagesSinceFullRefresh >= FULL_REFRESH_PAGE_INTERVAL) {
+                if (fullInterval > 0 && pagesSinceFullRefresh >= fullInterval) {
                     refreshController.requestRefresh(EInkRefreshIntent.FullRedraw)
                     pagesSinceFullRefresh = 0
                 } else {

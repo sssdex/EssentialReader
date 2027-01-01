@@ -63,6 +63,7 @@ internal fun MineScreen(
     onOpenFontSettings: () -> Unit = {},
     onOpenWebDavSync: () -> Unit = {},
     onOpenPagingSettings: () -> Unit = {},
+    onOpenRefreshSettings: () -> Unit = {},
     onOpenBookSource: () -> Unit = {},
     onOpenFullMode: (() -> Unit)? = null,
     onOpenThemeDebug: () -> Unit = {},
@@ -119,6 +120,14 @@ internal fun MineScreen(
                 label = "翻页设置",
                 sublabel = "设置阅读和列表的翻页按键",
                 onClick = onOpenPagingSettings
+            )
+        }
+        item { EInkHorizontalDivider() }
+        item {
+            MineEntry(
+                label = "刷新设置",
+                sublabel = "墨水屏刷新档位与全刷间隔",
+                onClick = onOpenRefreshSettings
             )
         }
         item { EInkHorizontalDivider() }

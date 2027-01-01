@@ -55,6 +55,26 @@ class DeviceRefreshControllerTest {
     }
 
     @Test
+    fun `文石模式码映射四档且不支持 Regal 时回落 GU`() {
+        assertEquals(1, EInkRefreshMode.FAST.onyxModeCode(regalSupported = true))
+        assertEquals(2, EInkRefreshMode.PARTIAL.onyxModeCode(regalSupported = true))
+        assertEquals(98, EInkRefreshMode.FULL.onyxModeCode(regalSupported = true))
+        assertEquals(6, EInkRefreshMode.REGAL.onyxModeCode(regalSupported = true))
+        assertEquals(2, EInkRefreshMode.REGAL.onyxModeCode(regalSupported = false))
+    }
+
+    @Test
+    fun `刷新档位覆盖偏好解析`() {
+        assertEquals(null, parseRefreshModeOverride("auto"))
+        assertEquals(null, parseRefreshModeOverride(null))
+        assertEquals(EInkRefreshMode.FAST, parseRefreshModeOverride("fast"))
+        assertEquals(EInkRefreshMode.PARTIAL, parseRefreshModeOverride("PARTIAL"))
+        assertEquals(EInkRefreshMode.FULL, parseRefreshModeOverride(" full "))
+        assertEquals(EInkRefreshMode.REGAL, parseRefreshModeOverride("regal"))
+        assertEquals(null, parseRefreshModeOverride("bogus"))
+    }
+
+    @Test
     fun `sysfs 后端写入档位字符串且坏路径返回 false`() {
         val file = tempFolder.newFile("mode")
         val backend = SysfsRefreshBackend(file.absolutePath)

@@ -95,4 +95,12 @@ sealed interface EInkScreen {
      * 返回阅读页看到的就是新效果。
      */
     data object HighlightRules : EInkScreen
+
+    /**
+     * 刷新设置（入口：「我的 → 刷新设置」）：当前设备刷新档案（机型 /
+     * 后端 / Regal 能力）、自动刷新编排开关、翻页全刷间隔、刷新档位覆盖
+     * 与一键全刷。文石机型走原生 Onyx 接口，其它机型按能力回退系统服务 /
+     * sysfs 节点 / 无操作。
+     */
+    data object RefreshSettings : EInkScreen
 }

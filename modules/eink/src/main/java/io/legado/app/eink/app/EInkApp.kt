@@ -59,6 +59,7 @@ import io.legado.app.eink.feature.changesource.ChangeSourceRoute
 import io.legado.app.eink.feature.home.FontSettingsRoute
 import io.legado.app.eink.feature.home.HomeRoute
 import io.legado.app.eink.feature.home.PagingSettingsRoute
+import io.legado.app.eink.feature.home.RefreshSettingsRoute
 import io.legado.app.eink.feature.booksource.BookSourceManageRoute
 import io.legado.app.eink.feature.home.ReleaseNotesContent
 import io.legado.app.eink.feature.home.ReleaseNotesDialog
@@ -235,6 +236,9 @@ fun EInkApp(
                                 onOpenPagingSettings = {
                                     controller.navigate(EInkScreen.PagingSettings)
                                 },
+                                onOpenRefreshSettings = {
+                                    controller.navigate(EInkScreen.RefreshSettings)
+                                },
                                 onOpenBookSource = {
                                     controller.navigate(EInkScreen.BookSource)
                                 },
@@ -381,6 +385,12 @@ fun EInkApp(
 
                                 is EInkScreen.PagingSettings -> {
                                     PagingSettingsRoute(
+                                        onBack = { controller.pop() },
+                                    )
+                                }
+
+                                is EInkScreen.RefreshSettings -> {
+                                    RefreshSettingsRoute(
                                         onBack = { controller.pop() },
                                     )
                                 }

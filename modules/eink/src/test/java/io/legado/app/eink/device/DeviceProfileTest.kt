@@ -78,6 +78,44 @@ class DeviceProfileTest {
     }
 
     @Test
+    fun `文石品牌且框架刷新类可加载时优先选用 ONYX 后端`() {
+        val p = DeviceProfile.resolve(
+            onyx,
+            DeviceProbe(
+                serviceAvailable = true,
+                serviceName = "eink",
+                onyxViewUpdateHelperAvailable = true,
+                onyxRegalSupported = true,
+            ),
+        )
+        assertEquals(RefreshBackendKind.ONYX, p.refreshBackend)
+        assertTrue(p.isOnyx)
+        assertTrue(p.onyxRegalSupported)
+    }
+
+    @Test
+    fun `非文石品牌即使探测到文石框架类也不走 ONYX`() {
+        val p = DeviceProfile.resolve(
+            BuildFields("Xiaomi", "Xiaomi", "Mi 11", "mi11", 33),
+            DeviceProbe(onyxViewUpdateHelperAvailable = true, onyxRegalSupported = true),
+        )
+        assertEquals(RefreshBackendKind.NONE, p.refreshBackend)
+        assertFalse(p.isOnyx)
+        assertFalse(p.onyxRegalSupported)
+    }
+
+    @Test
+    fun `文石品牌缺少框架类时回落通用后端`() {
+        val p = DeviceProfile.resolve(
+            onyx,
+            DeviceProbe(sysModePath = "/sys/class/eink/mode", sysModeWritable = true),
+        )
+        assertEquals(RefreshBackendKind.SYSFS_MODE, p.refreshBackend)
+        assertTrue(p.isOnyx)
+        assertFalse(p.onyxRegalSupported)
+    }
+
+    @Test
     fun `显示名在厂型号都为空时回落 device`() {
         val p = DeviceProfile.resolve(
             BuildFields("", "", "", "generic", 33),

@@ -436,4 +436,36 @@ interface GlobalSettings {
     var syncReadingProgress: Boolean
         get() = false
         set(value) {}
+
+    /**
+     * 墨水屏硬件刷新编排总开关（E-Ink 自有偏好，默认 true）。
+     *
+     * false 时 [io.legado.app.eink.designsystem.refresh.EInkRefreshController.requestRefresh]
+     * 全部静默跳过（保留系统默认刷新行为）；写入后下一次刷新请求即生效。
+     *
+     * 默认实现（旧宿主）恒 true：保持原刷新行为，设置不持久化。
+     */
+    var refreshControlEnabled: Boolean
+        get() = true
+        set(value) {}
+
+    /**
+     * 阅读页连续翻页触发一次全刷（清残影）的页数间隔；0 = 关闭周期性全刷。
+     * 默认 6。章末页 / 章节切换 / 含图片页始终全刷，不受本值影响。
+     *
+     * 可写（「我的 → 刷新设置」页）：相对值档（fire-and-forget），阅读页
+     * 每次翻页时读取。默认实现（旧宿主）恒 6、写入丢弃。
+     */
+    var fullRefreshPageInterval: Int
+        get() = 6
+        set(value) {}
+
+    /**
+     * 刷新档位覆盖偏好（E-Ink 自有偏好）：`auto`（默认，按语义意图映射）/
+     * `fast` / `partial` / `full` / `regal`（非 auto 时所有刷新请求统一走
+     * 该档位，用于在特定机型上排查或强制刷新效果）。默认实现恒 `auto`。
+     */
+    var refreshModeOverride: String
+        get() = "auto"
+        set(value) {}
 }

@@ -8,6 +8,12 @@ import java.io.File
 
 /** 当前设备可用的刷新后端（能力探测结果，决定 [io.legado.app.eink.platform.DeviceRefreshController] 走哪条路）。 */
 enum class RefreshBackendKind {
+    /**
+     * 文石（Onyx Boox）固件原生接口：隐藏框架类 `android.onyx.ViewUpdateHelper`
+     * 与 `View.setDefaultUpdateMode(int)`（无需 root / 厂商服务）。
+     */
+    ONYX,
+
     /** 系统 `eink` 服务可用，反射调用其刷新方法（无 root、失败静默降级）。 */
     EINK_SERVICE,
 
@@ -27,13 +33,15 @@ data class BuildFields(
     val sdkInt: Int,
 )
 
-/** 能力探测结果（系统服务 / sysfs 节点 / 掌阅 EPDC 水波纹）。 */
+/** 能力探测结果（系统服务 / sysfs 节点 / 掌阅 EPDC 水波纹 / 文石框架接口）。 */
 data class DeviceProbe(
     val serviceAvailable: Boolean = false,
     val serviceName: String? = null,
     val sysModePath: String? = null,
     val sysModeWritable: Boolean = false,
     val pageTurnEffectSupported: Boolean = false,
+    val onyxViewUpdateHelperAvailable: Boolean = false,
+    val onyxRegalSupported: Boolean = false,
 )
 
 /**
@@ -52,6 +60,8 @@ data class DeviceProfile(
     val sysEinkModeWritable: Boolean,
     val isIReader: Boolean,
     val pageTurnEffectSupported: Boolean,
+    val isOnyx: Boolean,
+    val onyxRegalSupported: Boolean,
     val refreshBackend: RefreshBackendKind,
 ) {
     val displayName: String
@@ -70,7 +80,9 @@ data class DeviceProfile(
         )
 
         fun resolve(build: BuildFields, probe: DeviceProbe): DeviceProfile {
+            val onyxBrand = isOnyxBrand(build.manufacturer, build.brand)
             val backend = when {
+                onyxBrand && probe.onyxViewUpdateHelperAvailable -> RefreshBackendKind.ONYX
                 probe.serviceAvailable && probe.serviceName != null -> RefreshBackendKind.EINK_SERVICE
                 probe.sysModePath != null && probe.sysModeWritable -> RefreshBackendKind.SYSFS_MODE
                 else -> RefreshBackendKind.NONE
@@ -87,10 +99,31 @@ data class DeviceProfile(
                 sysEinkModeWritable = probe.sysModeWritable,
                 isIReader = isIReaderBrand(build.manufacturer, build.brand),
                 pageTurnEffectSupported = probe.pageTurnEffectSupported,
+                isOnyx = onyxBrand,
+                onyxRegalSupported = onyxBrand && probe.onyxRegalSupported,
                 refreshBackend = backend,
             )
         }
     }
+}
+
+/** 文石品牌判定（MANUFACTURER=ONYX / BRAND=Onyx，部分机型带 BOOX 字样）。 */
+internal fun isOnyxBrand(manufacturer: String, brand: String): Boolean {
+    val names = setOf("onyx", "boox")
+    return manufacturer.trim().lowercase() in names || brand.trim().lowercase() in names
+}
+
+/** 文石固件隐藏刷新类（boot classpath，仅文石固件存在）。 */
+internal const val ONYX_VIEW_UPDATE_HELPER_CLASS = "android.onyx.ViewUpdateHelper"
+
+/** 探测文石隐藏刷新接口与 Regal 能力（只读反射，任何异常回落 false）。 */
+private fun probeOnyx(): Pair<Boolean, Boolean> {
+    val helper = runCatching { Class.forName(ONYX_VIEW_UPDATE_HELPER_CLASS) }.getOrNull()
+        ?: return false to false
+    val regal = runCatching {
+        helper.getMethod("supportRegal").invoke(null) == true
+    }.getOrDefault(false)
+    return true to regal
 }
 
 /** 探测系统 eink 服务名（部分厂商暴露 `eink`、`eink_service` 等）。 */
@@ -111,12 +144,15 @@ fun detectDeviceProfile(context: Context): DeviceProfile {
         runCatching { File(path).canWrite() }.getOrDefault(false)
     } ?: false
     val pageTurnSupported = runCatching { IReaderEpdcPageTurnEffect.supported }.getOrDefault(false)
+    val (onyxHelper, onyxRegal) = runCatching { probeOnyx() }.getOrDefault(false to false)
     val probe = DeviceProbe(
         serviceAvailable = serviceName != null,
         serviceName = serviceName,
         sysModePath = modePath,
         sysModeWritable = modeWritable,
         pageTurnEffectSupported = pageTurnSupported,
+        onyxViewUpdateHelperAvailable = onyxHelper,
+        onyxRegalSupported = onyxRegal,
     )
     val build = BuildFields(
         manufacturer = Build.MANUFACTURER.orEmpty(),

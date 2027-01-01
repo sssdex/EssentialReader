@@ -2,6 +2,8 @@ package io.legado.app.eink.platform
 
 import android.content.Context
 import android.util.Log
+import android.view.View
+import io.legado.app.eink.contract.EInkEngineRegistry
 import io.legado.app.eink.device.DeviceProfile
 import io.legado.app.eink.device.RefreshBackendKind
 import io.legado.app.eink.device.detectDeviceProfile
@@ -109,25 +111,54 @@ internal class EinkServiceRefreshBackend(private val service: Any) : EInkRefresh
  * 不写无权限节点、不崩溃）。
  *
  * 厂商后端选择：
+ * - 文石固件（ONYX）：反射调用隐藏框架 `View.setDefaultUpdateMode` /
+ *   `android.onyx.ViewUpdateHelper`（设备能力位由 `DeviceProfile` 探测）；
  * - 系统 `eink` 服务（EINK_SERVICE）：反射调用其刷新方法；
  * - sysfs `/sys/class/eink/mode` 可写（SYSFS_MODE）：写入档位字符串；
  * - 掌阅 EPDC：水波纹翻页沿用既有 [IReaderEpdcPageTurnEffect]（由 VM 翻页
  *   路径独立触发），这里不重复写未知命令；
- * - 无可用接口（如文石 Leaf5 只读节点）：NONE，安全空操作。
+ * - 无可用接口：NONE，安全空操作。
+ *
+ * 刷新设置（「我的 → 刷新设置」页，经 [EInkEngineRegistry.globalSettings]）：
+ * [GlobalSettings.refreshControlEnabled] 关闭时全部请求静默跳过；
+ * [GlobalSettings.refreshModeOverride] 非 auto 时覆盖语义档位。
  */
 class DeviceRefreshController(
     private val backend: EInkRefreshBackend?,
     val profile: DeviceProfile? = null,
 ) : EInkRefreshController {
 
+    /**
+     * 文石原生刷新落点视图（组合根 `LocalView`）：`setDefaultUpdateMode(int)`
+     * 与 `refreshScreen(view, mode)` 均需视图作为目标。非文石后端不读取。
+     */
+    @Volatile
+    internal var targetView: View? = null
+
+    /** 绑定当前组合根视图（[EInkHostActivity] 组合根挂点，主线程调用）。 */
+    fun attachTargetView(view: View) {
+        targetView = view
+    }
+
+    /** 解除绑定（仅同实例时清除）。 */
+    fun detachTargetView(view: View) {
+        if (targetView === view) targetView = null
+    }
+
     override fun requestRefresh(intent: EInkRefreshIntent) {
-        val mode = intent.toRefreshMode()
+        val settings = runCatching { EInkEngineRegistry.globalSettings }.getOrNull()
+        if (settings != null && !settings.refreshControlEnabled) {
+            return
+        }
+        val mode = parseRefreshModeOverride(settings?.refreshModeOverride) ?: intent.toRefreshMode()
         val ok = try {
             backend?.request(mode) == true
         } catch (_: Throwable) {
             false
         }
-        if (!ok) {
+        if (ok) {
+            Log.d(TAG, "refresh ${intent.name}->${mode.name} ok (backend=${profile?.refreshBackend ?: "none"})")
+        } else {
             Log.d(TAG, "refresh ${intent.name}->${mode.name} skipped (backend=${profile?.refreshBackend ?: "none"})")
         }
     }
@@ -138,12 +169,17 @@ class DeviceRefreshController(
         /** 按设备能力创建控制器：探测失败也返回可用的 no-op 控制器。 */
         fun create(context: Context): DeviceRefreshController {
             val profile = runCatching { detectDeviceProfile(context) }.getOrNull()
+            var controller: DeviceRefreshController? = null
             val backend: EInkRefreshBackend? = when (profile?.refreshBackend) {
-                RefreshBackendKind.EINK_SERVICE -> profile?.einkServiceName?.let { name ->
+                RefreshBackendKind.ONYX -> OnyxRefreshBackend(
+                    viewProvider = { controller?.targetView },
+                    regalSupported = profile.onyxRegalSupported,
+                )
+                RefreshBackendKind.EINK_SERVICE -> profile.einkServiceName?.let { name ->
                     runCatching { context.getSystemService(name) }.getOrNull()
                         ?.let { EinkServiceRefreshBackend(it) }
                 }
-                RefreshBackendKind.SYSFS_MODE -> profile?.sysEinkModePath?.let { path ->
+                RefreshBackendKind.SYSFS_MODE -> profile.sysEinkModePath?.let { path ->
                     if (runCatching { File(path).canWrite() }.getOrDefault(false)) {
                         SysfsRefreshBackend(path)
                     } else {
@@ -152,8 +188,23 @@ class DeviceRefreshController(
                 }
                 else -> null
             }
-            Log.i(TAG, "device=${profile?.displayName} backend=${profile?.refreshBackend} path=${profile?.sysEinkModePath}")
-            return DeviceRefreshController(backend, profile)
+            controller = DeviceRefreshController(backend, profile)
+            Log.i(
+                TAG,
+                "device=${profile?.displayName} backend=${profile?.refreshBackend} " +
+                    "path=${profile?.sysEinkModePath} onyxRegal=${profile?.onyxRegalSupported}",
+            )
+            return controller
         }
     }
 }
+
+/** 解析刷新档位覆盖偏好（auto / fast / partial / full / regal；非法值回落 null = 自动）。 */
+internal fun parseRefreshModeOverride(raw: String?): EInkRefreshMode? =
+    when (raw?.trim()?.lowercase()) {
+        "fast" -> EInkRefreshMode.FAST
+        "partial" -> EInkRefreshMode.PARTIAL
+        "full" -> EInkRefreshMode.FULL
+        "regal" -> EInkRefreshMode.REGAL
+        else -> null
+    }
