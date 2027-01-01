@@ -3,6 +3,7 @@ package io.legado.app.eink.device
 import android.content.Context
 import android.os.Build
 import io.legado.app.eink.platform.IReaderEpdcPageTurnEffect
+import io.legado.app.eink.platform.OnyxSurfaceBridge
 import io.legado.app.eink.platform.isIReaderBrand
 import java.io.File
 
@@ -116,13 +117,27 @@ internal fun isOnyxBrand(manufacturer: String, brand: String): Boolean {
 /** 文石固件隐藏刷新类（boot classpath，仅文石固件存在）。 */
 internal const val ONYX_VIEW_UPDATE_HELPER_CLASS = "android.onyx.ViewUpdateHelper"
 
-/** 探测文石隐藏刷新接口与 Regal 能力（只读反射，任何异常回落 false）。 */
+/**
+ * 探测文石隐藏刷新接口与 Regal 能力（只读，任何异常回落 false）。
+ *
+ * Android 13（Leaf5）把 `supportRegal()` 列入 hidden API 黑名单，直接反射会得到
+ * `blocked, reflection, denied` 并误判为不支持；因此反射失败后先尝试进程级
+ * hidden API 豁免，再失败则改走 [OnyxSurfaceBridge] 的 SurfaceFlinger 事务查询。
+ */
 private fun probeOnyx(): Pair<Boolean, Boolean> {
     val helper = runCatching { Class.forName(ONYX_VIEW_UPDATE_HELPER_CLASS) }.getOrNull()
         ?: return false to false
-    val regal = runCatching {
+    var regal = runCatching {
         helper.getMethod("supportRegal").invoke(null) == true
     }.getOrDefault(false)
+    if (!regal) {
+        if (OnyxSurfaceBridge.ensureHiddenApiExemption()) {
+            regal = OnyxSurfaceBridge.supportRegalViaReflection() == true
+        }
+        if (!regal) {
+            regal = OnyxSurfaceBridge.supportRegalViaBinder()
+        }
+    }
     return true to regal
 }
 

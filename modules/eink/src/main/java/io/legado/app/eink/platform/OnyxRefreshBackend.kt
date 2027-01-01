@@ -4,6 +4,7 @@ import android.os.Looper
 import android.util.Log
 import android.view.View
 import java.lang.reflect.Method
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * 文石（Onyx Boox）固件原生刷新模式码（取自 Leaf5 / Android 13 framework.jar
@@ -57,6 +58,8 @@ internal class OnyxRefreshBackend(
             .getMethod("refreshScreen", View::class.java, Integer.TYPE)
     }.getOrNull()
 
+    private val regalEnabled = AtomicBoolean(false)
+
     override fun request(mode: EInkRefreshMode): Boolean {
         val view = runCatching { viewProvider() }.getOrNull() ?: return false
         val code = mode.onyxModeCode(regalSupported)
@@ -71,6 +74,9 @@ internal class OnyxRefreshBackend(
     }
 
     private fun applyMode(view: View, code: Int): Boolean {
+        if (code == OnyxModeCodes.REGAL) {
+            ensureRegalEnabled()
+        }
         val setter = setDefaultUpdateMode
         if (setter != null) {
             val ok = runCatching {
@@ -90,6 +96,15 @@ internal class OnyxRefreshBackend(
         }.getOrDefault(false)
         Log.d(TAG, "onyx refreshScreen=$code ok=$ok")
         return ok
+    }
+
+    /** 首次进入 Regal 档位时向固件打开 Regal 波形（与 NeoReader 的做法一致）。 */
+    private fun ensureRegalEnabled() {
+        if (!regalSupported || !regalEnabled.compareAndSet(false, true)) return
+        val ok = OnyxSurfaceBridge.enableRegalViaReflection(true) ||
+            OnyxSurfaceBridge.enableRegalViaBinder(true)
+        if (!ok) regalEnabled.set(false)
+        Log.d(TAG, "onyx enableRegal=$ok")
     }
 
     companion object {
