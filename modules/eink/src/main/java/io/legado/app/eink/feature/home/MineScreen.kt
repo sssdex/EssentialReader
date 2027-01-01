@@ -63,6 +63,7 @@ internal fun MineScreen(
     onOpenFontSettings: () -> Unit = {},
     onOpenWebDavSync: () -> Unit = {},
     onOpenPagingSettings: () -> Unit = {},
+    onOpenBookSource: () -> Unit = {},
     onOpenFullMode: (() -> Unit)? = null,
     onOpenThemeDebug: () -> Unit = {},
     onOpenComponentGallery: () -> Unit = {},
@@ -121,6 +122,16 @@ internal fun MineScreen(
             )
         }
         item { EInkHorizontalDivider() }
+        if (EInkEngineRegistry.bookSourceEngine != null) {
+            item {
+                MineEntry(
+                    label = "书源管理",
+                    sublabel = "导入、启停、分组与批量检测书源",
+                    onClick = onOpenBookSource
+                )
+            }
+            item { EInkHorizontalDivider() }
+        }
         item {
             EInkSwitchRow(
                 label = "自动刷新",

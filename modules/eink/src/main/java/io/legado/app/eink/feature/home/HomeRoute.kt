@@ -128,6 +128,7 @@ internal fun HomeRoute(
     onOpenFontSettings: () -> Unit = {},
     onOpenWebDavSync: () -> Unit = {},
     onOpenPagingSettings: () -> Unit = {},
+    onOpenBookSource: () -> Unit = {},
     onOpenThemeDebug: () -> Unit = {},
     onOpenComponentGallery: () -> Unit = {},
     viewModel: BookshelfViewModel = viewModel()
@@ -608,6 +609,7 @@ internal fun HomeRoute(
                     onOpenFontSettings = onOpenFontSettings,
                     onOpenWebDavSync = onOpenWebDavSync,
                     onOpenPagingSettings = onOpenPagingSettings,
+                    onOpenBookSource = onOpenBookSource,
                     onOpenFullMode = onOpenFullMode,
                     onOpenThemeDebug = onOpenThemeDebug,
                 onOpenComponentGallery = onOpenComponentGallery,

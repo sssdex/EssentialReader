@@ -31,6 +31,27 @@ data class BookSourceEntryUiModel(
     val respondTime: Long,
 )
 
+/** 批量检测中单类失败的数量（报错降噪：只给分类计数，不逐条展示原始报错）。 */
+data class BookSourceCheckFailureCount(val label: String, val count: Int)
+
+/** 书源批量检测的降噪状态投影。 */
+data class BookSourceCheckUiState(
+    val running: Boolean = false,
+    val total: Int = 0,
+    val completed: Int = 0,
+    val currentSourceName: String = "",
+    val succeeded: Int = 0,
+    val failed: Int = 0,
+    val cancelled: Int = 0,
+    val failureSummary: List<BookSourceCheckFailureCount> = emptyList(),
+)
+
+/** 书源导入结果（URL / 文件 URI / JSON 文本）。 */
+sealed interface BookSourceImportResult {
+    data class Success(val total: Int, val added: Int, val updated: Int) : BookSourceImportResult
+    data class Failed(val message: String) : BookSourceImportResult
+}
+
 /**
  * 书源管理端口——**可选**端口：未注册 = 宿主无书源管理能力，
  * 「我的 → 书源管理」入口不渲染，不参与 install 必填校验。
@@ -112,4 +133,21 @@ interface BookSourceEngine {
      * true = 已发起（宿主界面覆盖在本界面之上）。
      */
     fun openSourceLogin(sourceKey: String): Boolean
+
+    /**
+     * 导入书源：输入可以是 http(s) 地址、content/file URI、或直接粘贴的 JSON
+     * 文本；宿主负责解析（含远端 URL 清单递归拉取）与落库（存在则覆盖）。
+     * 默认实现返回失败，旧宿主无需改动即可编译。
+     */
+    suspend fun importSources(input: String): BookSourceImportResult =
+        BookSourceImportResult.Failed("当前宿主不支持书源导入")
+
+    /** 批量检测状态流；默认 null = 宿主不提供检测能力（入口隐藏检测动作）。 */
+    fun checkState(): Flow<BookSourceCheckUiState>? = null
+
+    /** 发起批量检测（宿主侧服务：可继续后台运行，模块只读状态并可请求停止）。 */
+    fun startCheck(urls: List<String>, keyword: String = "我的") {}
+
+    /** 请求停止正在进行的批量检测。 */
+    fun stopCheck() {}
 }

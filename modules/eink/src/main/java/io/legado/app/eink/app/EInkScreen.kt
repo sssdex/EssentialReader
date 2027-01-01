@@ -84,6 +84,9 @@ sealed interface EInkScreen {
      */
     data object PagingSettings : EInkScreen
 
+    /** 书源管理（入口：「我的 → 书源管理」；宿主注册 BookSourceEngine 才渲染入口）。 */
+    data object BookSource : EInkScreen
+
     /**
      * 高亮规则管理（入口：更多排版设置 → 正文 → 高级 →「高亮规则」；宿主
      * 提供规则数据端口 [io.legado.app.eink.contract.ReaderEngine.highlightRules]

@@ -59,6 +59,7 @@ import io.legado.app.eink.feature.changesource.ChangeSourceRoute
 import io.legado.app.eink.feature.home.FontSettingsRoute
 import io.legado.app.eink.feature.home.HomeRoute
 import io.legado.app.eink.feature.home.PagingSettingsRoute
+import io.legado.app.eink.feature.booksource.BookSourceManageRoute
 import io.legado.app.eink.feature.home.ReleaseNotesContent
 import io.legado.app.eink.feature.home.ReleaseNotesDialog
 import io.legado.app.eink.feature.home.ReleaseNotesMaxHeight
@@ -234,6 +235,9 @@ fun EInkApp(
                                 onOpenPagingSettings = {
                                     controller.navigate(EInkScreen.PagingSettings)
                                 },
+                                onOpenBookSource = {
+                                    controller.navigate(EInkScreen.BookSource)
+                                },
                                 onOpenThemeDebug = {
                                     controller.navigate(EInkScreen.ThemeDebug)
                                 },
@@ -383,6 +387,10 @@ fun EInkApp(
 
                                 is EInkScreen.HighlightRules -> {
                                     ReaderHighlightRulesRoute(onBack = { controller.pop() })
+                                }
+
+                                is EInkScreen.BookSource -> {
+                                    BookSourceManageRoute(onBack = { controller.pop() })
                                 }
 
                                 is EInkScreen.Reader -> Unit // 上方已处理
