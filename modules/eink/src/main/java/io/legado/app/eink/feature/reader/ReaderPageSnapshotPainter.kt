@@ -139,6 +139,7 @@ internal class ReaderPageSnapshotPainter {
     private val titlePaint = Paint()
     private val contentPaint = Paint()
     private val highlightPaint = Paint()
+    private val invertedTextPaint = Paint()
     private val imagePaint = Paint()
     private val linePaint = Paint().apply { isAntiAlias = true }
     private val foldPath = Path()
@@ -234,6 +235,24 @@ internal class ReaderPageSnapshotPainter {
         for (line in snapshot.lines) {
             for (index in line.chunks.indices) {
                 canvas.drawText(line.chunks[index], line.x[index], line.baseY, chunkPaint(line, index))
+            }
+        }
+
+        // 高亮反色：反色块上的字形用背景色重画（裁剪到 run 区间，跨 chunk 也成立）
+        for (line in snapshot.lines) {
+            val invertedRuns = line.decorations.filter { it.highlight && it.highlightInverted }
+            if (invertedRuns.isEmpty()) continue
+            val measure = measureChunk(line)
+            for (run in invertedRuns) {
+                val span = decorationSpanX(line, run, measure) ?: continue
+                canvas.save()
+                canvas.clipRect(span.first, line.top, span.second, line.bottom)
+                for (index in line.chunks.indices) {
+                    invertedTextPaint.set(chunkPaint(line, index))
+                    invertedTextPaint.color = style.backgroundColorArgb
+                    canvas.drawText(line.chunks[index], line.x[index], line.baseY, invertedTextPaint)
+                }
+                canvas.restore()
             }
         }
 

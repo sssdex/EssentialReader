@@ -342,6 +342,9 @@ class ReaderDecorationRun(
 
     /** 下划线/删除线/荧光带颜色（宿主灰度换算后；null = 模块主题文字色）。 */
     val underlineColorArgb: Int? = null,
+
+    /** true = 高亮带反色绘制（深底 + 反白字，宿主开启「高亮反色」选项时下发）。 */
+    val highlightInverted: Boolean = false,
 )
 
 /**

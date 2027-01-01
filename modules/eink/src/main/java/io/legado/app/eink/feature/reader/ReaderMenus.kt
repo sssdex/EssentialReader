@@ -641,6 +641,7 @@ internal fun ReaderOtherPanel(
     onToggleHideStatusBar: () -> Unit,
     onToggleShowReviewBubbles: () -> Unit,
     onToggleSourceInfoBar: () -> Unit,
+    onToggleHighlightInvert: () -> Unit,
     onOpenTapZones: () -> Unit,
 ) {
     // 行序按功能域分组：界面显示 → 阅读区手势（点击区域设置
@@ -652,6 +653,7 @@ internal fun ReaderOtherPanel(
     // 书源信息行：开启后顶栏下增加一行（章节名 | 书源名），具备登录/
     // 付费能力的书源可从该行下拉进入操作
     ToggleRow(label = "显示书源信息", checked = state.sourceInfoBarEnabled, onToggle = onToggleSourceInfoBar)
+    ToggleRow(label = "高亮反色", checked = state.highlightInvert, onToggle = onToggleHighlightInvert)
     if (io.legado.app.eink.contract.EInkEngineRegistry.globalSettings.supportsReviewBubbles) {
         ToggleRow(label = "显示段评气泡", checked = state.showReviewBubbles, onToggle = onToggleShowReviewBubbles)
     }

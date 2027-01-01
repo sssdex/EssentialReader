@@ -1240,6 +1240,7 @@ fun ReaderRoute(
                             onToggleHideStatusBar = viewModel::toggleHideStatusBar,
                             onToggleShowReviewBubbles = viewModel::toggleShowReviewBubbles,
                             onToggleSourceInfoBar = viewModel::toggleSourceInfoBar,
+                            onToggleHighlightInvert = viewModel::toggleHighlightInvert,
                             onOpenTapZones = { tapZoneEditor = true },
                         )
                     }

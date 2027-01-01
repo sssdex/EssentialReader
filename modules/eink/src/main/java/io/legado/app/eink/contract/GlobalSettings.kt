@@ -164,6 +164,15 @@ interface GlobalSettings {
     var readerSourceInfoBar: Boolean
 
     /**
+     * 高亮反色（E-Ink 自有界面偏好，默认 false）：开启后正文高亮带不再用
+     * 灰度色底 + 深色字，而是反色块（深色底 + 反白字）；切换触发一次重排
+     * 以刷新页快照。旧宿主默认 getter false / setter 丢弃，行为不回退。
+     */
+    var highlightInvert: Boolean
+        get() = false
+        set(_) {}
+
+    /**
      * 水波纹翻页档位（E-Ink 自有界面偏好，完整模式无对应设置）。
      *
      * 四档：关闭（默认）/慢速/标准/快速（[PageTurnRippleMode]）。开启

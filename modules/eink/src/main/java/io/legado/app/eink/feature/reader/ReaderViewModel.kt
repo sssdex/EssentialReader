@@ -97,6 +97,8 @@ data class ReaderUiState(
     val sourceInfo: ReaderSourceInfo? = null,
     /** 书源信息行开关（「其它设置」，E-InK 自有偏好与宿主共享存储）。 */
     val sourceInfoBarEnabled: Boolean = false,
+    /** 高亮反色开关（「其它设置」，E-InK 自有偏好；切换触发重排刷新快照）。 */
+    val highlightInvert: Boolean = false,
     /** 阅读区竖直下拉添加书签开关（转发完整模式同键阅读设置，默认关；关闭时下拉手势只吞并不动作）。 */
     val pullDownBookmark: Boolean = false,
     /**
@@ -503,6 +505,7 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application),
                 inBookshelf = inBookshelf,
                 sourceInfo = sourceInfo,
                 sourceInfoBarEnabled = sourceInfoBarEnabled,
+                highlightInvert = EInkEngineRegistry.globalSettings.highlightInvert,
             )
         }
         updateTipInfo()
@@ -858,6 +861,17 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application),
         val next = !EInkEngineRegistry.globalSettings.readerSourceInfoBar
         EInkEngineRegistry.globalSettings.readerSourceInfoBar = next
         _uiState.update { it.copy(sourceInfoBarEnabled = next) }
+    }
+
+    /**
+     * 高亮反色开关（「其它设置」面板）：写 E-InK 自有偏好 + 乐观更新 +
+     * 重排一次（页快照由映射器按新选项重新生成，装饰 run 重新下发）。
+     */
+    fun toggleHighlightInvert() {
+        val next = !EInkEngineRegistry.globalSettings.highlightInvert
+        EInkEngineRegistry.globalSettings.highlightInvert = next
+        _uiState.update { it.copy(highlightInvert = next) }
+        scheduleRelayout()
     }
 
     /**
