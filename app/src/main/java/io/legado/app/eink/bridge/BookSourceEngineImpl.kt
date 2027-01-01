@@ -1,17 +1,41 @@
 package io.legado.app.eink.bridge
 
+import androidx.core.net.toUri
+import io.legado.app.constant.AppConst
 import io.legado.app.data.appDb
+import io.legado.app.data.entities.BookSource
 import io.legado.app.data.entities.BookSourcePart
 import io.legado.app.data.repository.BookSourceRepository
+import io.legado.app.domain.gateway.BookSourceCheckFailure
+import io.legado.app.domain.gateway.BookSourceCheckGateway
+import io.legado.app.domain.gateway.BookSourceCheckStatus
+import io.legado.app.eink.contract.BookSourceCheckFailureCount
+import io.legado.app.eink.contract.BookSourceCheckUiState
 import io.legado.app.eink.contract.BookSourceEngine
 import io.legado.app.eink.contract.BookSourceEntryUiModel
+import io.legado.app.eink.contract.BookSourceImportResult
 import io.legado.app.help.CacheManager
+import io.legado.app.help.book.ContentProcessor
+import io.legado.app.help.http.decompressed
+import io.legado.app.help.http.newCallResponseBody
+import io.legado.app.help.http.okHttpClient
+import io.legado.app.help.source.SourceHelp
+import io.legado.app.service.BookSourceCheckService
+import io.legado.app.ui.book.source.manage.BookSourceImportDocument
+import io.legado.app.ui.book.source.manage.BookSourceImportFormatException
+import io.legado.app.ui.book.source.manage.parseBookSourceImport
+import io.legado.app.utils.inputStream
+import io.legado.app.utils.isAbsUrl
+import io.legado.app.utils.isUri
+import java.io.Reader
+import java.io.StringReader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
+import splitties.init.appCtx
 
 /**
  * 书源管理端口实现。
@@ -29,6 +53,7 @@ import org.koin.core.component.inject
 internal object BookSourceEngineImpl : BookSourceEngine, KoinComponent {
 
     private val bookSourceRepository: BookSourceRepository by inject()
+    private val checkGateway: BookSourceCheckGateway by inject()
 
     override fun sourceEntries(): Flow<List<BookSourceEntryUiModel>> =
         appDb.bookSourceDao.flowAll().map { parts -> parts.map { it.toUiModel() } }
@@ -82,4 +107,95 @@ internal object BookSourceEngineImpl : BookSourceEngine, KoinComponent {
 
     override fun openSourceLogin(sourceKey: String): Boolean =
         ProductEngines.login?.invoke(sourceKey) ?: false
+
+    override suspend fun importSources(input: String): BookSourceImportResult =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val trimmed = input.trim()
+                if (trimmed.isEmpty()) return@withContext BookSourceImportResult.Failed("内容为空")
+                val sources = when {
+                    trimmed.isAbsUrl() -> {
+                        val text = fetchImportText(trimmed)
+                        StringReader(text).use { parseImportSources(it) }
+                    }
+                    trimmed.isUri() -> {
+                        trimmed.toUri().inputStream(appCtx).getOrThrow()
+                            .bufferedReader().use { parseImportSources(it) }
+                    }
+                    else -> StringReader(trimmed).use { parseImportSources(it) }
+                }
+                val existingUrls = bookSourceRepository.getAll().map { it.bookSourceUrl }.toSet()
+                val updated = sources.count { it.bookSourceUrl in existingUrls }
+                val added = sources.size - updated
+                SourceHelp.insertBookSource(*sources.toTypedArray())
+                ContentProcessor.upReplaceRules()
+                BookSourceImportResult.Success(sources.size, added, updated)
+            }.getOrElse { error ->
+                BookSourceImportResult.Failed(error.localizedMessage ?: "导入失败")
+            }
+        }
+
+    private suspend fun parseImportSources(reader: Reader): List<BookSource> {
+        val document = try {
+            parseBookSourceImport(reader)
+        } catch (e: BookSourceImportFormatException) {
+            throw IllegalStateException("书源格式无效", e)
+        }
+        val sources = when (document) {
+            is BookSourceImportDocument.Sources -> document.sources
+            is BookSourceImportDocument.RemoteUrls -> document.urls.flatMap { readRemoteSources(it) }
+        }
+        require(sources.all { it.bookSourceUrl.isNotBlank() }) { "存在缺少 bookSourceUrl 的书源" }
+        return sources
+    }
+
+    private suspend fun readRemoteSources(sourceUrl: String): List<BookSource> =
+        StringReader(fetchImportText(sourceUrl)).use { parseImportSources(it) }
+
+    private suspend fun fetchImportText(input: String): String =
+        okHttpClient.newCallResponseBody {
+            if (input.endsWith("#requestWithoutUA")) {
+                url(input.substringBeforeLast("#requestWithoutUA"))
+                header(AppConst.UA_NAME, "null")
+            } else {
+                url(input)
+            }
+        }.decompressed().byteStream().bufferedReader().use { it.readText() }
+
+    override fun checkState(): Flow<BookSourceCheckUiState> =
+        checkGateway.state.map { state ->
+            val failures = state.results.values.filter { it.status == BookSourceCheckStatus.Failed }
+            val summary = failures
+                .groupingBy { it.failure ?: BookSourceCheckFailure.CheckFailed }
+                .eachCount()
+                .entries
+                .sortedByDescending { it.value }
+                .map { (failure, count) -> BookSourceCheckFailureCount(failure.label(), count) }
+            BookSourceCheckUiState(
+                running = state.isRunning,
+                total = state.total,
+                completed = state.completed,
+                currentSourceName = state.currentSourceName,
+                succeeded = state.succeededCount,
+                failed = state.failedCount,
+                cancelled = state.cancelledCount,
+                failureSummary = summary,
+            )
+        }
+
+    override fun startCheck(urls: List<String>, keyword: String) {
+        if (urls.isEmpty()) return
+        BookSourceCheckService.start(appCtx, urls.toSet(), keyword.ifBlank { "我的" })
+    }
+
+    override fun stopCheck() {
+        BookSourceCheckService.stop(appCtx)
+    }
+
+    private fun BookSourceCheckFailure.label(): String = when (this) {
+        BookSourceCheckFailure.CheckFailed -> "检测失败"
+        BookSourceCheckFailure.SourceMissing -> "书源缺失"
+        BookSourceCheckFailure.SaveFailed -> "结果保存失败"
+        BookSourceCheckFailure.Incomplete -> "未完成"
+    }
 }
