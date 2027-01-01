@@ -135,6 +135,12 @@ interface BookshelfGroupEngine {
     suspend fun dissolveGroup(groupId: Long)
 
     /** 归书（member=true 置位 / false 清位；系统组抛 IAE）。 */
+    /**
+     * 批量移动书籍到指定分组（替换原有分组；groupId=0 表示移出所有分组）。
+     * 默认无操作（旧宿主未实现批量移动时保留原状）。
+     */
+    suspend fun moveBooksToGroup(bookUrls: Set<String>, groupId: Long) {}
+
     suspend fun setBookGroupMembership(bookUrl: String, groupId: Long, member: Boolean)
 
     /** 书籍当前归属的用户组 id 集合流（归组面板回显）。 */

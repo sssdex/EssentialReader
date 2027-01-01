@@ -4,7 +4,14 @@ import android.content.res.Configuration
 import android.widget.Toast
 import androidx.activity.compose.ReportDrawnWhen
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,6 +28,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
@@ -35,8 +43,14 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import io.legado.app.eink.R
 import io.legado.app.eink.app.EInkAppUpdateViewModel
 import io.legado.app.eink.contract.BookshelfGroupIds
+import io.legado.app.eink.contract.EInkEngineRegistry
 import io.legado.app.eink.contract.BookshelfItemUiModel
 import io.legado.app.eink.contract.BookshelfShelfEntryUiModel
+import io.legado.app.eink.designsystem.content.EInkHorizontalDivider
+import io.legado.app.eink.designsystem.content.EInkText
+import io.legado.app.eink.designsystem.content.einkVerticalScroll
+import io.legado.app.eink.designsystem.control.EInkButton
+import io.legado.app.eink.designsystem.control.EInkDialog
 import io.legado.app.eink.designsystem.navigation.EInkOperationBar
 import io.legado.app.eink.designsystem.navigation.EInkOperationBarIcon
 import io.legado.app.eink.designsystem.navigation.EInkOperationTab
@@ -58,6 +72,7 @@ import io.legado.app.eink.feature.bookshelf.BookshelfViewModel
 import io.legado.app.eink.feature.bookshelf.FilterAdjustPanel
 import io.legado.app.eink.feature.bookshelf.FilterMenuTitleChip
 import io.legado.app.eink.feature.bookshelf.GroupAdjustPanel
+import io.legado.app.eink.feature.bookshelf.MenuActionRow
 import io.legado.app.eink.feature.bookshelf.ShelfFilterMenu
 import io.legado.app.eink.feature.bookshelf.ShelfGroupEntryDialogs
 import io.legado.app.eink.feature.bookshelf.adjustPanelTargetPage
@@ -224,6 +239,11 @@ internal fun HomeRoute(
     // 长按书菜单（UI 局部状态，同面板纪律；归组面板显隐由 VM assignBook 驱动）
     var menuBook by remember { mutableStateOf<BookshelfItemUiModel?>(null) }
     var creatingGroup by remember { mutableStateOf(false) }
+    // 多选管理（顶栏「管理」/ 长按菜单「多选管理」进入）
+    var manageMode by rememberSaveable { mutableStateOf(false) }
+    var selectedBookUrls by remember { mutableStateOf(setOf<String>()) }
+    var deleteTargets by remember { mutableStateOf<List<String>?>(null) }
+    var showBatchGroup by remember { mutableStateOf(false) }
 
 
     // 列表封面尺寸单点解析（同网格格宽约定：显示与预取共用同一 Dp 值，
@@ -269,6 +289,27 @@ internal fun HomeRoute(
     val minePager = rememberEInkListPagerState()
     val scope = rememberCoroutineScope()
     val totalBooks = uiState.entries.size
+    val visibleBookUrls: Set<String> = remember(uiState.entries) {
+        uiState.entries.mapNotNull { (it as? BookshelfShelfEntryUiModel.Book)?.book?.bookUrl }.toSet()
+    }
+    val allBooksSelected = visibleBookUrls.isNotEmpty() && selectedBookUrls.containsAll(visibleBookUrls)
+    val bookshelfEngine = EInkEngineRegistry.bookshelfEngine
+    val bookshelfGroupEngine = EInkEngineRegistry.bookshelfGroupEngine
+    fun exitManageMode() {
+        manageMode = false
+        selectedBookUrls = emptySet()
+    }
+    fun toggleManageMode() {
+        if (manageMode) exitManageMode() else manageMode = true
+    }
+    fun toggleBookSelection(url: String) {
+        selectedBookUrls = if (url in selectedBookUrls) selectedBookUrls - url else selectedBookUrls + url
+    }
+    LaunchedEffect(visibleBookUrls) {
+        if (selectedBookUrls.isNotEmpty() && !selectedBookUrls.all { it in visibleBookUrls }) {
+            selectedBookUrls = selectedBookUrls.intersect(visibleBookUrls)
+        }
+    }
 
     // 翻页动作：底部操作栏 ▲▼ 与列表/网格滑动手势共用（固定页项数，零动画整页跳转）。
     // remember 稳定实例：下传后接收方（BookshelfScreen / 分页输入）不因
@@ -452,11 +493,15 @@ internal fun HomeRoute(
                     menuGroup = null
                     renamingGroup = null
                     dissolvingGroup = null
+                    manageMode = false
+                    selectedBookUrls = emptySet()
                     viewModel.closeAssign()
                 }
                 selectedTab = target
             },
-            headerTitle = if (selectedTab == HomeTabs.BOOKSHELF) {
+            headerTitle = if (manageMode && selectedTab == HomeTabs.BOOKSHELF) {
+                "已选 ${selectedBookUrls.size} 本"
+            } else if (selectedTab == HomeTabs.BOOKSHELF) {
                 uiState.scopeGroupName ?: HomeTabLabels[selectedTab]
             } else {
                 HomeTabLabels[selectedTab]
@@ -575,6 +620,17 @@ internal fun HomeRoute(
                 null
             },
             onSearchClick = onSearch,
+            manageMode = manageMode && selectedTab == HomeTabs.BOOKSHELF,
+            selectedCount = selectedBookUrls.size,
+            allSelected = allBooksSelected,
+            onToggleManage = { toggleManageMode() },
+            onToggleSelectAll = {
+                selectedBookUrls = if (allBooksSelected) emptySet() else selectedBookUrls + visibleBookUrls
+            },
+            onManageAssign = { showBatchGroup = true },
+            onManageDelete = {
+                if (selectedBookUrls.isNotEmpty()) deleteTargets = selectedBookUrls.toList()
+            },
             pageArrows = pageArrows,
             bookshelf = {
                 BookshelfScreen(
@@ -583,14 +639,20 @@ internal fun HomeRoute(
                     gridColumns = gridColumns,
                     listCoverWidth = listCoverWidth,
                     listCoverHeight = listCoverHeight,
-                    onBookClick = onBookClick,
-                    // 长按拦截：分组展示关闭时直达详情（旧行为）；开启时长按菜单
-                    // （详情/加入分组…）
-                onBookLongClick = { book ->
-                    if (uiState.style.groupsEnabled) menuBook = book else onBookLongClick(book)
-                },
-                    onGroupClick = { group -> viewModel.enterGroup(group.groupId) },
-                    onGroupLongClick = { group -> menuGroup = group },
+                    onBookClick = { url ->
+                        if (manageMode) toggleBookSelection(url) else onBookClick(url)
+                    },
+                    onBookLongClick = { book ->
+                        if (manageMode) toggleBookSelection(book.bookUrl) else menuBook = book
+                    },
+                    selectionMode = manageMode,
+                    selectedBookUrls = selectedBookUrls,
+                    onGroupClick = { group ->
+                        if (!manageMode) viewModel.enterGroup(group.groupId)
+                    },
+                    onGroupLongClick = { group ->
+                        if (!manageMode) menuGroup = group
+                    },
                     listState = listPager.listState,
                     gridState = gridPager.gridState,
                     onPageUp = pageUp,
@@ -725,6 +787,15 @@ internal fun HomeRoute(
             menuBook = null
             viewModel.openAssign(book)
         },
+        onManage = { book ->
+            menuBook = null
+            manageMode = true
+            selectedBookUrls = setOf(book.bookUrl)
+        },
+        onDelete = { book ->
+            menuBook = null
+            deleteTargets = listOf(book.bookUrl)
+        },
         onDismiss = { menuBook = null },
     )
     // 创建分组弹框在场时隐藏归组面板（VM 目标书状态保留，创建关闭即复现）
@@ -751,7 +822,94 @@ internal fun HomeRoute(
             onDismiss = { creatingGroup = false },
         )
     }
+
+    // 删除书籍二次确认（长按菜单单本 / 多选管理批量共用）
+    deleteTargets?.let { targets ->
+        EInkDialog(
+            onDismiss = { deleteTargets = null },
+            title = if (targets.size > 1) "批量删除书籍" else "删除书籍",
+            confirmText = "删除",
+            cancelText = "取消",
+            onConfirm = {
+                deleteTargets = null
+                scope.launch {
+                    val deleted = runCatching { bookshelfEngine.deleteBooks(targets.toSet()) }
+                        .getOrElse { emptyList() }
+                    if (deleted.isEmpty()) {
+                        Toast.makeText(context, "删除失败", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(context, "已删除 ${deleted.size} 本", Toast.LENGTH_SHORT).show()
+                    }
+                    selectedBookUrls = selectedBookUrls - targets.toSet()
+                    if (manageMode && selectedBookUrls.isEmpty()) exitManageMode()
+                }
+            },
+            showActions = true,
+        ) {
+            EInkText(
+                text = if (targets.size > 1) {
+                    "确定删除选中的 ${targets.size} 本书籍？仅从书架移出，本地原文件保留。"
+                } else {
+                    "确定从书架删除所选书籍？仅从书架移出，本地原文件保留。"
+                }
+            )
+        }
+    }
+
+    // 批量移动到分组（多选管理底部「分组」）
+    if (showBatchGroup) {
+        EInkDialog(
+            onDismiss = { showBatchGroup = false },
+            title = "移动到分组",
+            showActions = false,
+            onClose = { showBatchGroup = false },
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+                    .einkVerticalScroll(),
+            ) {
+                MenuActionRow("未分组（移出所有分组）") {
+                    val urls = selectedBookUrls
+                    showBatchGroup = false
+                    if (urls.isNotEmpty()) {
+                        scope.launch {
+                            runCatching { bookshelfGroupEngine?.moveBooksToGroup(urls, 0L) }
+                                .onSuccess {
+                                    Toast.makeText(context, "已移出所有分组", Toast.LENGTH_SHORT).show()
+                                    exitManageMode()
+                                }
+                                .onFailure {
+                                    Toast.makeText(context, "移动失败：${it.localizedMessage ?: "未知错误"}", Toast.LENGTH_SHORT).show()
+                                }
+                        }
+                    }
+                }
+                EInkHorizontalDivider()
+                uiState.userGroups.forEach { group ->
+                    MenuActionRow(group.name) {
+                        val urls = selectedBookUrls
+                        showBatchGroup = false
+                        if (urls.isNotEmpty()) {
+                            scope.launch {
+                                runCatching { bookshelfGroupEngine?.moveBooksToGroup(urls, group.groupId) }
+                                    .onSuccess {
+                                        Toast.makeText(context, "已移动到「${group.name}」", Toast.LENGTH_SHORT).show()
+                                        exitManageMode()
+                                    }
+                                    .onFailure {
+                                        Toast.makeText(context, "移动失败：${it.localizedMessage ?: "未知错误"}", Toast.LENGTH_SHORT).show()
+                                    }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
+
 
 /**
  * 无状态首页外壳 — 顶栏（标题 + 搜索等动作）+ 内容区 + 底部操作栏。
@@ -772,6 +930,13 @@ internal fun HomeScreen(
     onRefresh: () -> Unit,
     onShowStylePanel: () -> Unit,
     onSearchClick: () -> Unit,
+    manageMode: Boolean = false,
+    selectedCount: Int = 0,
+    allSelected: Boolean = false,
+    onToggleManage: () -> Unit = {},
+    onToggleSelectAll: () -> Unit = {},
+    onManageAssign: () -> Unit = {},
+    onManageDelete: () -> Unit = {},
     filterAction: (@Composable (Color) -> Unit)? = null,
     onTitleClick: (() -> Unit)? = null,
     titleClickLabel: String? = null,
@@ -806,6 +971,7 @@ internal fun HomeScreen(
                         isRefreshing = isRefreshing,
                         onClick = onRefresh
                     )
+                    ManageAction(active = manageMode, onClick = onToggleManage)
                 }
                 // 搜索入口常驻最右（两 Tab 同一角位；原顶部搜索条收敛为图标）
                 SearchAction(onSearchClick)
@@ -824,19 +990,30 @@ internal fun HomeScreen(
             // 不变量：浮层根节点须自带 zIndex > HomePane 可见态的 1f，才能绘制/命中最前
             contentOverlay()
         }
-        EInkOperationBar(
-            tabs = HomeTabLabels.mapIndexed { index, label ->
-                val (iconRes, selectedIconRes) = HomeTabIcons[index]
-                EInkOperationTab(
-                    icon = painterResource(iconRes),
-                    selectedIcon = painterResource(selectedIconRes),
-                    contentDescription = label
-                )
-            },
-            selectedTabIndex = selectedTab,
-            onTabSelect = onSelectTab,
-            pageArrows = pageArrows
-        )
+        if (manageMode) {
+            ManageBar(
+                selectedCount = selectedCount,
+                allSelected = allSelected,
+                onToggleSelectAll = onToggleSelectAll,
+                onAssign = onManageAssign,
+                onDelete = onManageDelete,
+                onDone = onToggleManage,
+            )
+        } else {
+            EInkOperationBar(
+                tabs = HomeTabLabels.mapIndexed { index, label ->
+                    val (iconRes, selectedIconRes) = HomeTabIcons[index]
+                    EInkOperationTab(
+                        icon = painterResource(iconRes),
+                        selectedIcon = painterResource(selectedIconRes),
+                        contentDescription = label
+                    )
+                },
+                selectedTabIndex = selectedTab,
+                onTabSelect = onSelectTab,
+                pageArrows = pageArrows
+            )
+        }
     }
 }
 
@@ -929,4 +1106,75 @@ private fun SearchAction(onClick: () -> Unit) {
         label = "搜索",
         onClick = onClick,
     )
+}
+
+/** 书架多选管理入口：进入/退出管理模式。 */
+@Composable
+private fun ManageAction(active: Boolean, onClick: () -> Unit) {
+    EInkOperationBarIcon(
+        icon = painterResource(R.drawable.eink_ic_manage),
+        contentDescription = if (active) "完成管理" else "管理书籍",
+        label = if (active) "完成" else "管理",
+        onClick = onClick,
+    )
+}
+
+/** 多选管理底部操作条：已选数量 + 全选/取消全选 / 分组 / 删除 / 完成。 */
+@Composable
+private fun ManageBar(
+    selectedCount: Int,
+    allSelected: Boolean,
+    onToggleSelectAll: () -> Unit,
+    onAssign: () -> Unit,
+    onDelete: () -> Unit,
+    onDone: () -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        EInkHorizontalDivider()
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(EInkTheme.colorScheme.surface)
+                .padding(horizontal = EInkSpacing.s, vertical = EInkSpacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(EInkSpacing.xs),
+        ) {
+            EInkText(
+                text = "已选 $selectedCount 本",
+                style = EInkTheme.typography.bodyMedium,
+                color = EInkTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = EInkSpacing.xs),
+            )
+            EInkButton(
+                text = if (allSelected) "取消全选" else "全选",
+                onClick = onToggleSelectAll,
+                bordered = true,
+                height = 40.dp,
+                modifier = Modifier.weight(1f),
+            )
+            EInkButton(
+                text = "分组",
+                onClick = onAssign,
+                enabled = selectedCount > 0,
+                bordered = true,
+                height = 40.dp,
+                modifier = Modifier.weight(1f),
+            )
+            EInkButton(
+                text = "删除",
+                onClick = onDelete,
+                enabled = selectedCount > 0,
+                bordered = true,
+                height = 40.dp,
+                modifier = Modifier.weight(1f),
+            )
+            EInkButton(
+                text = "完成",
+                onClick = onDone,
+                bordered = true,
+                height = 40.dp,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
 }

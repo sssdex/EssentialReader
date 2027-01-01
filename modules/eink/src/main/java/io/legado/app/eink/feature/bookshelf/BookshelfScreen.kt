@@ -199,6 +199,8 @@ fun BookshelfScreen(
     listCoverHeight: Dp,
     onBookClick: (String) -> Unit,
     onBookLongClick: (BookshelfItemUiModel) -> Unit,
+    selectionMode: Boolean = false,
+    selectedBookUrls: Set<String> = emptySet(),
     onGroupClick: (BookshelfShelfEntryUiModel.Group) -> Unit = {},
     onGroupLongClick: (BookshelfShelfEntryUiModel.Group) -> Unit = {},
     listState: LazyListState = rememberLazyListState(),
@@ -234,6 +236,8 @@ fun BookshelfScreen(
                 gridColumns = gridColumns,
                 onBookClick = onBookClick,
                 onBookLongClick = onBookLongClick,
+                selectionMode = selectionMode,
+                selectedBookUrls = selectedBookUrls,
                 onGroupClick = onGroupClick,
                 onGroupLongClick = onGroupLongClick,
                 gridState = gridState,
@@ -250,6 +254,8 @@ fun BookshelfScreen(
                 listCoverHeight = listCoverHeight,
                 onBookClick = onBookClick,
                 onBookLongClick = onBookLongClick,
+                selectionMode = selectionMode,
+                selectedBookUrls = selectedBookUrls,
                 onGroupClick = onGroupClick,
                 onGroupLongClick = onGroupLongClick,
                 listState = listState,
@@ -270,6 +276,8 @@ private fun BookList(
     listCoverHeight: Dp,
     onBookClick: (String) -> Unit,
     onBookLongClick: (BookshelfItemUiModel) -> Unit,
+    selectionMode: Boolean,
+    selectedBookUrls: Set<String>,
     onGroupClick: (BookshelfShelfEntryUiModel.Group) -> Unit,
     onGroupLongClick: (BookshelfShelfEntryUiModel.Group) -> Unit,
     listState: LazyListState,
@@ -308,7 +316,9 @@ private fun BookList(
                     listCoverHeight = listCoverHeight,
                     isUpdating = updatingBookUrls.contains(entry.book.bookUrl),
                     onBookClick = onBookClick,
-                    onBookLongClick = onBookLongClick
+                    onBookLongClick = onBookLongClick,
+                    selectionMode = selectionMode,
+                    selectedBookUrls = selectedBookUrls
                 )
                 is BookshelfShelfEntryUiModel.Group -> GroupListItem(
                     group = entry,
@@ -338,6 +348,8 @@ private fun BookGrid(
     gridColumns: Int,
     onBookClick: (String) -> Unit,
     onBookLongClick: (BookshelfItemUiModel) -> Unit,
+    selectionMode: Boolean,
+    selectedBookUrls: Set<String>,
     onGroupClick: (BookshelfShelfEntryUiModel.Group) -> Unit,
     onGroupLongClick: (BookshelfShelfEntryUiModel.Group) -> Unit,
     gridState: LazyGridState,
@@ -374,7 +386,9 @@ private fun BookGrid(
                     gridCellWidth = gridCellWidth,
                     isUpdating = updatingBookUrls.contains(entry.book.bookUrl),
                     onBookClick = onBookClick,
-                    onBookLongClick = onBookLongClick
+                    onBookLongClick = onBookLongClick,
+                    selectionMode = selectionMode,
+                    selectedBookUrls = selectedBookUrls
                 )
                 is BookshelfShelfEntryUiModel.Group -> GroupGridItem(
                     group = entry,
@@ -404,7 +418,9 @@ private fun BookGridItem(
     gridCellWidth: Dp,
     isUpdating: Boolean,
     onBookClick: (String) -> Unit,
-    onBookLongClick: (BookshelfItemUiModel) -> Unit
+    onBookLongClick: (BookshelfItemUiModel) -> Unit,
+    selectionMode: Boolean = false,
+    selectedBookUrls: Set<String> = emptySet()
 ) {
     val unreadCount = book.unreadCount
     val gridCoverHeight = gridCellWidth * (EInkCoverHeight / EInkCoverWidth)
@@ -484,7 +500,11 @@ private fun BookGridItem(
             maxLines = titleMaxLines,
         )
         EInkText(
-            text = book.name,
+            text = if (selectionMode) {
+                (if (book.bookUrl in selectedBookUrls) "■ " else "□ ") + book.name
+            } else {
+                book.name
+            },
             style = titleStyle,
             textAlign = TextAlign.Center,
             maxLines = titleMaxLines,
@@ -514,7 +534,9 @@ private fun BookListItem(
     listCoverHeight: Dp,
     isUpdating: Boolean,
     onBookClick: (String) -> Unit,
-    onBookLongClick: (BookshelfItemUiModel) -> Unit
+    onBookLongClick: (BookshelfItemUiModel) -> Unit,
+    selectionMode: Boolean = false,
+    selectedBookUrls: Set<String> = emptySet()
 ) {
     val unreadCount = book.unreadCount
     Row(
@@ -573,7 +595,11 @@ private fun BookListItem(
             // 书名行：标题占满剩余宽度，角标只与标题同一行
             Row(verticalAlignment = Alignment.CenterVertically) {
                 EInkText(
-                    text = book.name,
+                    text = if (selectionMode) {
+                        (if (book.bookUrl in selectedBookUrls) "■ " else "□ ") + book.name
+                    } else {
+                        book.name
+                    },
                     style = EInkTheme.typography.titleMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

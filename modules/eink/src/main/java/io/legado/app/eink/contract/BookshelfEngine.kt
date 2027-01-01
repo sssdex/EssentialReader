@@ -107,6 +107,13 @@ interface BookshelfEngine {
     suspend fun refreshBookToc(bookUrl: String): BookshelfTocRefreshResult
 
     /**
+     * 批量删除书架书籍（完整模式「删除书籍」语义：非本地书回调书源下架、
+     * 本地书保留原文件，同时清理章节行）。返回实际删除的 bookUrl 列表。
+     * 默认实现返回空列表（旧宿主无此能力）。
+     */
+    suspend fun deleteBooks(bookUrls: Set<String>): List<String> = emptyList()
+
+    /**
      * 启动预缓存处理循环（挂起至泵结束；模块在书架页按
      * [preDownloadChapterCount][GlobalSettings.preDownloadChapterCount]
      * 门槛调用，运行在模块进程级作用域，不随书架页 VM 销毁取消——每本

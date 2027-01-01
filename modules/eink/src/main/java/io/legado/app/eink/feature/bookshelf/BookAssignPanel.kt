@@ -36,13 +36,22 @@ fun BookContextMenu(
     book: BookshelfItemUiModel?,
     onOpenDetail: (BookshelfItemUiModel) -> Unit,
     onOpenAssign: (BookshelfItemUiModel) -> Unit,
+    onManage: (BookshelfItemUiModel) -> Unit = {},
+    onDelete: (BookshelfItemUiModel) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     if (book == null) return
-    EInkDialog(onDismiss = onDismiss, title = book.name, showActions = false) {
+    EInkDialog(
+        onDismiss = onDismiss,
+        title = book.name,
+        showActions = false,
+        onClose = onDismiss,
+    ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             MenuActionRow("查看详情") { onOpenDetail(book) }
             MenuActionRow("加入分组") { onOpenAssign(book) }
+            MenuActionRow("多选管理") { onManage(book) }
+            MenuActionRow("删除书籍") { onDelete(book) }
         }
     }
 }
