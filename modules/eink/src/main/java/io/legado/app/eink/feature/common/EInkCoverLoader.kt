@@ -44,8 +44,10 @@ internal class EInkCoverFetcher(
 ) : Fetcher {
 
     override suspend fun fetch(): FetchResult {
-        val bytes = EInkEngineRegistry.coverEngine.fetchCoverBytes(data.url, data.sourceOrigin)
+        val raw = EInkEngineRegistry.coverEngine.fetchCoverBytes(data.url, data.sourceOrigin)
             ?: throw IOException("封面抓取失败: ${data.url}")
+        // 墨水屏 16 级灰度抖动；解码/重编码失败退回原始字节，不让封面失败。
+        val bytes = ditherCoverBytes(raw) ?: raw
         return SourceFetchResult(
             source = ImageSource(
                 source = Buffer().write(bytes),

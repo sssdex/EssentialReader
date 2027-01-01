@@ -114,6 +114,7 @@ internal fun ReaderTypographyDialog(
     highlightRulesSupported: Boolean,
     sharedLayout: Boolean,
     actions: ReaderTypographyActions,
+    onApply: () -> Unit,
     onClose: () -> Unit,
     onBackdropClick: () -> Unit,
 ) {
@@ -300,6 +301,15 @@ internal fun ReaderTypographyDialog(
                 // 页签与关闭钮各自可点击，仍保留独立的读屏焦点。
                 modifier = Modifier.semantics(mergeDescendants = true) { paneTitle = paneName },
                 trailing = {
+                    EInkButton(
+                        text = "应用",
+                        onClick = onApply,
+                        bordered = false,
+                        height = SectionTabsHeight,
+                        contentPadding = PaddingValues(horizontal = EInkSpacing.s),
+                        style = EInkTheme.typography.bodyMedium,
+                        onClickLabel = "应用排版设置",
+                    )
                     EInkCloseButton(
                         modifier = Modifier
                             .size(width = 44.dp, height = SectionTabsHeight)

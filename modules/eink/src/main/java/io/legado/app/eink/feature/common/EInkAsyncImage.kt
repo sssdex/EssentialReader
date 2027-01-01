@@ -58,7 +58,13 @@ fun EInkAsyncImage(
     val key = request?.memoryCacheKey
     val painter = if (key != null) rememberCachedPainter(loader, request.context, key) else null
     if (painter != null) {
-        Image(painter, contentDescription, modifier, contentScale = contentScale)
+        Image(
+            painter,
+            contentDescription,
+            modifier,
+            contentScale = contentScale,
+            colorFilter = EInkGrayscaleColorFilter,
+        )
     } else {
         LoadImage(model, contentDescription, modifier, loader, contentScale, loading, failure)
     }
@@ -92,6 +98,7 @@ internal fun LoadImage(
             imageLoader = loader,
             modifier = Modifier.matchParentSize(),
             contentScale = contentScale,
+            colorFilter = EInkGrayscaleColorFilter,
             onState = { state = it },
         )
         when (state) {

@@ -1326,6 +1326,7 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application),
             _recentFontPaths.value =
                 decodeRecentFontPaths(EInkEngineRegistry.globalSettings.recentFontPathsEncoding)
             _uiState.update { it.copy(style = engine.currentStyle()) }
+            if (styleSessionActive) pendingStyle = engine.currentStyle()
         }
     }
 
@@ -1387,6 +1388,12 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application),
      */
     fun setChineseConverterType(type: Int) {
         if (type == _uiState.value.chineseConverterType) return
+        if (styleSessionActive) {
+            // 排版会话中先记草稿，点「应用」才写宿主并重排
+            pendingConverterType = type
+            _uiState.update { it.copy(chineseConverterType = type) }
+            return
+        }
         EInkEngineRegistry.globalSettings.chineseConverterType = type
         _uiState.update { it.copy(chineseConverterType = type) }
         scheduleRelayout()
@@ -1410,7 +1417,65 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application),
      * 按目录 diff 判定是否需要重新分页（affectsLayout 参数变更 → 200ms
      * 防抖重排；仅纯绘制参数变更即时生效不重排）。
      */
+    /**
+     * 排版设置弹框的待确认会话：打开弹框时 [beginStyleSession]，期间的
+     * 调参只更新草稿与弹框显示，不写引擎、不触发背景重排；点「应用」时
+     * [commitStyleSession] 一次性写入并重排一次；取消/关闭/返回时
+     * [cancelStyleSession] 丢弃草稿恢复原排版。
+     */
+    private var styleSessionActive = false
+    private var pendingStyle: ReaderTextStyle? = null
+    private var pendingConverterType: Int? = null
+
+    fun beginStyleSession() {
+        if (styleSessionActive) return
+        styleSessionActive = true
+        pendingStyle = engine.currentStyle()
+        pendingConverterType = null
+    }
+
+    fun commitStyleSession() {
+        if (!styleSessionActive) return
+        styleSessionActive = false
+        val pending = pendingStyle
+        val converter = pendingConverterType
+        pendingStyle = null
+        pendingConverterType = null
+        val old = engine.currentStyle()
+        if (pending == null) return
+        if (pending != old) {
+            engine.applyStyle(pending)
+            _uiState.update { it.copy(style = engine.currentStyle()) }
+        }
+        var needRelayout = pending != old && styleChangeNeedsRelayout(styleCatalog, old, pending)
+        if (converter != null && converter != EInkEngineRegistry.globalSettings.chineseConverterType) {
+            EInkEngineRegistry.globalSettings.chineseConverterType = converter
+            _uiState.update { it.copy(chineseConverterType = converter) }
+            needRelayout = true
+        }
+        if (needRelayout) scheduleRelayout()
+    }
+
+    fun cancelStyleSession() {
+        if (!styleSessionActive) return
+        styleSessionActive = false
+        pendingStyle = null
+        pendingConverterType = null
+        _uiState.update {
+            it.copy(
+                style = engine.currentStyle(),
+                chineseConverterType = EInkEngineRegistry.globalSettings.chineseConverterType,
+            )
+        }
+    }
+
     private fun applyStyleChange(change: (ReaderTextStyle) -> ReaderTextStyle) {
+        if (styleSessionActive) {
+            val new = change(pendingStyle ?: engine.currentStyle())
+            pendingStyle = new
+            _uiState.update { it.copy(style = new) }
+            return
+        }
         val old = engine.currentStyle()
         val new = change(old)
         engine.applyStyle(new)

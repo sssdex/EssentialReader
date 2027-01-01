@@ -36,7 +36,7 @@ private val SelectionHandleStrokeDp = 2.dp
 private val SelectionHandleRadiusDp = 7.dp
 
 /** 选中带圆角（dp）——小圆角对齐 DS 尺度，墨水屏大圆角易发糊。 */
-private val SelectionBandCornerDp = 2.dp
+private val SelectionBandCornerDp = 0.dp
 
 /**
  * 选区覆盖层：灰色选中带（文本下方填充）+ 首末 pin 把手。

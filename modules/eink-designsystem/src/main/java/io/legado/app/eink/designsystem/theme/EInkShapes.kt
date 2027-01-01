@@ -12,30 +12,29 @@ import io.legado.app.eink.designsystem.theme.EInkShapes.small
 /**
  * Corner-radius scale for E-Ink optimized UI.
  *
- * E-Ink displays render crisp edges well and large radii can look "soft" or
- * muddy after partial refreshes, so the scale favors small radii. Values
- * follow the reference `EInkConstants.CornerRadius` but expose concrete
- * [Shape]s ready to drop into composables.
+ * E-Ink 只能呈现 16 级灰阶，圆角抗锯齿边缘会产生中间灰的毛边并留下残影，
+ * 因此纯墨水屏主题全部使用直角矩形：所有档位都返回 0dp 的 [Shape]，保留
+ * 旧名称只为避免改动大量调用点。
  *
- *  - [none]   0dp : sharp corners (default for most surfaces)
- *  - [small]  2dp : subtle rounding for chips/small buttons
- *  - [medium] 4dp : cards, dialogs
- *  - [large]  8dp : emphasized containers
+ *  - [none]    0dp : sharp corners
+ *  - [small]   0dp : 与 none 等价的直角
+ *  - [medium]  0dp : 与 none 等价的直角
+ *  - [large]   0dp : 与 none 等价的直角
  */
 @Stable
 data object EInkShapes {
     /** 0dp — sharp corners. */
     val none: Shape = RoundedCornerShape(0.dp)
 
-    /** 2dp — subtle rounding. */
-    val small: Shape = RoundedCornerShape(2.dp)
+    /** 0dp — 直角（与 [none] 相同，保留旧名避免改动调用点）。 */
+    val small: Shape = RoundedCornerShape(0.dp)
 
-    /** 4dp — standard cards / dialogs. */
-    val medium: Shape = RoundedCornerShape(4.dp)
+    /** 0dp — 直角（与 [none] 相同，保留旧名避免改动调用点）。 */
+    val medium: Shape = RoundedCornerShape(0.dp)
 
-    /** 8dp — emphasized containers. */
-    val large: Shape = RoundedCornerShape(8.dp)
+    /** 0dp — 直角（与 [none] 相同，保留旧名避免改动调用点）。 */
+    val large: Shape = RoundedCornerShape(0.dp)
 
-    /** 胶囊形（两端全圆角）——搜索框等明确要求两端圆角的容器。 */
-    val capsule: Shape = RoundedCornerShape(percent = 50)
+    /** 0dp — 直角（纯墨水屏不画胶囊圆角）。 */
+    val capsule: Shape = RoundedCornerShape(0.dp)
 }

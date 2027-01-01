@@ -104,9 +104,8 @@ internal fun buildEInkCoverRequest(
  * CoverEngine 端口回到宿主管线（防盗链头/解密/持久缓存在宿主侧），
  * 非 http(s) 封面由内置 fetcher 直接解析。
  *
- * 封面统一 [EInkShapes.medium]（4dp）圆角裁剪，对齐 MD3 主工程
- * CoilBookCover 的 RoundedCornerShape(4.dp)；文字占位封面同理被裁剪，
- * 保持加载前后轮廓一致。阴影不做（E-Ink 零阴影规范，主工程亦为可选）。
+ * 封面统一裁剪为 [EInkShapes.medium]（纯墨水屏主题已改为 0dp 直角）；
+ * 文字占位封面同理被裁剪，保持加载前后轮廓一致。阴影不做（E-Ink 零阴影规范）。
  *
  * 无封面地址、用户开启“使用默认封面”、加载中或加载失败时，显示文字
  * 占位封面（竖排大字书卷式，见 [EInkDefaultCover]）。
@@ -151,7 +150,8 @@ fun EInkBookCover(
                 painter,
                 name,
                 Modifier.matchParentSize(),
-                contentScale = ContentScale.Crop
+                contentScale = ContentScale.Crop,
+                colorFilter = EInkGrayscaleColorFilter,
             )
             overlay?.invoke(this, false)
         }

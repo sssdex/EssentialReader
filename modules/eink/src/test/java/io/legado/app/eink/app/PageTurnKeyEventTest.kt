@@ -32,6 +32,7 @@ class PageTurnKeyEventTest {
         prevKeyCodes: Set<Int> = emptySet(),
         nextKeyCodes: Set<Int> = emptySet(),
         modalPresent: Boolean = false,
+        longPressRepeat: LongPressRepeatPolicy = LongPressRepeatPolicy(),
     ): Triple<Boolean, Int, Int> {
         var up = 0
         var down = 0
@@ -45,6 +46,7 @@ class PageTurnKeyEventTest {
             modalPresent = modalPresent,
             onPageUp = { up += 1 },
             onPageDown = { down += 1 },
+            longPressRepeat = longPressRepeat,
         )
         return Triple(consumed, up, down)
     }
@@ -114,8 +116,11 @@ class PageTurnKeyEventTest {
     }
 
     @Test
-    fun `自定义键长按重复不翻但仍消费`() {
-        assertEquals(Triple(true, 0, 0), event(keyCode = 92, repeatCount = 2, prevKeyCodes = setOf(92)))
+    fun `自定义键长按重复按策略连翻`() {
+        // repeatCount=1 未达 startRepeat 不翻；2 翻；3 落入两拍间隔不翻
+        assertEquals(Triple(true, 0, 0), event(keyCode = 92, repeatCount = 1, prevKeyCodes = setOf(92)))
+        assertEquals(Triple(true, 1, 0), event(keyCode = 92, repeatCount = 2, prevKeyCodes = setOf(92)))
+        assertEquals(Triple(true, 0, 0), event(keyCode = 92, repeatCount = 3, prevKeyCodes = setOf(92)))
     }
 
     @Test
@@ -161,15 +166,43 @@ class PageTurnKeyEventTest {
     }
 
     @Test
-    fun `标准翻页键长按重复不翻但仍消费`() {
+    fun `标准翻页键长按重复按策略连翻`() {
         listOf(
-            KEYCODE_PAGE_UP,
-            KEYCODE_PAGE_DOWN,
-            KEYCODE_DPAD_UP,
-            KEYCODE_DPAD_DOWN,
-        ).forEach {
-            assertEquals(Triple(true, 0, 0), event(keyCode = it, repeatCount = 2))
+            KEYCODE_PAGE_UP to Triple(true, 1, 0),
+            KEYCODE_PAGE_DOWN to Triple(true, 0, 1),
+            KEYCODE_DPAD_UP to Triple(true, 1, 0),
+            KEYCODE_DPAD_DOWN to Triple(true, 0, 1),
+        ).forEach { (key, expected) ->
+            assertEquals(Triple(true, 0, 0), event(keyCode = key, repeatCount = 1))
+            assertEquals(expected, event(keyCode = key, repeatCount = 2))
+            assertEquals(Triple(true, 0, 0), event(keyCode = key, repeatCount = 3))
         }
+    }
+
+    @Test
+    fun `长按连翻在加速阈值后每次重复都翻页`() {
+        // 音量键：startRepeat=2 先慢后快，accelerateAfter=6 之后每个重复事件翻一页
+        assertEquals(Triple(true, 1, 0), event(keyCode = KEYCODE_VOLUME_UP, repeatCount = 2))
+        assertEquals(Triple(true, 0, 0), event(keyCode = KEYCODE_VOLUME_UP, repeatCount = 3))
+        assertEquals(Triple(true, 1, 0), event(keyCode = KEYCODE_VOLUME_UP, repeatCount = 4))
+        assertEquals(Triple(true, 1, 0), event(keyCode = KEYCODE_VOLUME_UP, repeatCount = 6))
+        assertEquals(Triple(true, 1, 0), event(keyCode = KEYCODE_VOLUME_UP, repeatCount = 7))
+        assertEquals(Triple(true, 0, 1), event(keyCode = KEYCODE_VOLUME_DOWN, repeatCount = 8))
+    }
+
+    @Test
+    fun `关闭长按连翻后仅首按翻页且重复仍消费`() {
+        val off = LongPressRepeatPolicy(enabled = false)
+        assertEquals(Triple(true, 0, 0), event(keyCode = KEYCODE_VOLUME_UP, repeatCount = 2, longPressRepeat = off))
+        assertEquals(Triple(true, 0, 0), event(keyCode = KEYCODE_PAGE_DOWN, repeatCount = 6, longPressRepeat = off))
+        assertEquals(Triple(true, 0, 0), event(keyCode = 92, repeatCount = 2, prevKeyCodes = setOf(92), longPressRepeat = off))
+    }
+
+    @Test
+    fun `长按连翻策略边界值可配置`() {
+        val custom = LongPressRepeatPolicy(enabled = true, startRepeat = 1, accelerateAfter = 3)
+        assertEquals(Triple(true, 1, 0), event(keyCode = KEYCODE_VOLUME_UP, repeatCount = 1, longPressRepeat = custom))
+        assertEquals(Triple(true, 1, 0), event(keyCode = KEYCODE_VOLUME_UP, repeatCount = 3, longPressRepeat = custom))
     }
 
     @Test

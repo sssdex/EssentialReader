@@ -25,8 +25,9 @@ internal suspend fun awaitPrefetchCovers(context: Context, items: List<LocalCove
             val local = when {
                 request.data is EInkCoverData -> {
                     val bytes = EInkEngineRegistry.coverEngine.cachedCoverBytes(url) ?: continue
-                    // 保留显示请求显式的 URL + 尺寸键，仅替换字节来源。
-                    request.newBuilder().data(bytes).build()
+                    // 保留显示请求显式的 URL + 尺寸键，仅替换字节来源；
+                    // 与显示路径一样先做 16 级灰阶抖动，缓存命中的位图完全一致。
+                    request.newBuilder().data(ditherCoverBytes(bytes) ?: bytes).build()
                 }
                 url.startsWith("/") || url.startsWith("file:", true) ||
                     url.startsWith("data:", true) -> request

@@ -27,7 +27,9 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import io.legado.app.eink.app.EInkApp
 import io.legado.app.eink.designsystem.control.LocalEInkModalPresence
+import io.legado.app.eink.designsystem.refresh.LocalEInkRefreshController
 import io.legado.app.eink.designsystem.theme.EInkTheme
+import io.legado.app.eink.platform.DeviceRefreshController
 import io.legado.app.eink.platform.IReaderEpdcPageTurnEffect
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -92,6 +94,11 @@ abstract class EInkHostActivity : AppCompatActivity() {
      * `resources.configuration`：入口包装冻结了该配置（见其 KDoc）。
      */
     private val systemDarkTheme = mutableStateOf(false)
+
+    /** 设备刷新控制器：按机型/系统接口能力探测装配，失败静默降级为 no-op。 */
+    private val refreshController: DeviceRefreshController by lazy {
+        DeviceRefreshController.create(applicationContext)
+    }
 
     /**
      * 系统当前深浅色快照，供宿主钩子读取（如退出完整模式前的网关深浅色
@@ -215,7 +222,10 @@ abstract class EInkHostActivity : AppCompatActivity() {
         setContent {
             // 模态在场登记的实例下发：DS 的弹框与自组面板经此登记，按键
             // 枢纽读同一实例（EInkEngineRegistry.modalPresence）
-            CompositionLocalProvider(LocalEInkModalPresence provides EInkEngineRegistry.modalPresence) {
+            CompositionLocalProvider(
+                LocalEInkModalPresence provides EInkEngineRegistry.modalPresence,
+                LocalEInkRefreshController provides refreshController,
+            ) {
                 EInkTheme(
                     darkTheme = systemDarkTheme.value,
                     fontFamily = uiFontFamily(),

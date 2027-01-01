@@ -88,6 +88,8 @@ import io.legado.app.eink.contract.ReaderPageSnapshot
 import io.legado.app.eink.designsystem.content.EInkText
 import io.legado.app.eink.designsystem.control.EInkDialog
 import io.legado.app.eink.designsystem.interaction.einkClickable
+import io.legado.app.eink.designsystem.refresh.EInkRefreshIntent
+import io.legado.app.eink.designsystem.refresh.LocalEInkRefreshController
 import io.legado.app.eink.designsystem.theme.EInkTheme
 import io.legado.app.eink.feature.reader.selection.FlipTrigger
 import io.legado.app.eink.feature.reader.selection.ReaderMarkingAction
@@ -154,6 +156,9 @@ private data class ReaderMarkingBar(
  *
  * 保存时按内容判类型：note 非空 = 想法（虚线），清空 = 划线（实线）。
  */
+/** 连续翻页多少页触发一次全刷（清残影；章末/图片页另行全刷）。 */
+private const val FULL_REFRESH_PAGE_INTERVAL = 6
+
 @Stable
 private data class ReaderThoughtDraft(
     val markingId: String?,
@@ -288,6 +293,32 @@ fun ReaderRoute(
     )
     val latestScreensaverRequest by rememberUpdatedState(screensaverRequest)
 
+    // 墨水屏刷新编排：每 N 页全刷、章末全刷、含图片页全刷、覆盖层/弹框变化快速刷新。
+    // 控制器按设备能力探测（系统 eink 服务 / 可写 sysfs 节点）自动选择后端，无接口时 no-op。
+    val refreshController = LocalEInkRefreshController.current
+    var pagesSinceFullRefresh by remember { mutableIntStateOf(0) }
+    var refreshChapterMarker by remember { mutableIntStateOf(-1) }
+    LaunchedEffect(uiState.chapterIndex, uiState.pageIndex, uiState.pageCount, uiState.pageVersion) {
+        val page = uiState.page ?: return@LaunchedEffect
+        val chapterChanged = refreshChapterMarker != -1 && refreshChapterMarker != uiState.chapterIndex
+        refreshChapterMarker = uiState.chapterIndex
+        val chapterLastPage = uiState.pageCount > 0 && uiState.pageIndex >= uiState.pageCount - 1
+        when {
+            chapterChanged || chapterLastPage || page.images.isNotEmpty() -> {
+                refreshController.requestRefresh(EInkRefreshIntent.FullRedraw)
+                pagesSinceFullRefresh = 0
+            }
+            else -> {
+                pagesSinceFullRefresh++
+                if (pagesSinceFullRefresh >= FULL_REFRESH_PAGE_INTERVAL) {
+                    refreshController.requestRefresh(EInkRefreshIntent.FullRedraw)
+                    pagesSinceFullRefresh = 0
+                } else {
+                    refreshController.requestRefresh(EInkRefreshIntent.PageTurn)
+                }
+            }
+        }
+    }
     DisposableEffect(screensaverPublisher) {
         screensaverPublisher.start()
         onDispose {
@@ -337,6 +368,30 @@ fun ReaderRoute(
     // 操作条返回）离开时弹出，形态对齐详情页「移出书架」确认框；
     // 确认 = 加入并退出，取消 = 直接退出
     var showAddToShelfPrompt by remember { mutableStateOf(false) }
+
+    // 覆盖层/弹框显隐时通知刷新控制器（设备支持时走快速档，不支持则 no-op）
+    LaunchedEffect(
+        uiState.controlsVisible,
+        showTypographyDialog,
+        showMarginDialog,
+        tapZoneEditor,
+        panel != null,
+    ) {
+        refreshController.requestRefresh(EInkRefreshIntent.Overlay)
+    }
+
+    // 排版/边距弹框打开期间进入待确认会话：调参只更新草稿不重排背景，
+    // 「应用」才提交并重排一次；关闭/返回/点外视为取消并回滚。
+    LaunchedEffect(showTypographyDialog, showMarginDialog) {
+        if (showTypographyDialog || showMarginDialog) {
+            viewModel.beginStyleSession()
+        } else {
+            viewModel.cancelStyleSession()
+        }
+    }
+    DisposableEffect(viewModel) {
+        onDispose { viewModel.cancelStyleSession() }
+    }
 
     // 章节付费确认（顶栏「购买本章」）：确认后由 VM 走端口求值 payAction
     // ——付费页经宿主全屏浏览器弹框打开；购买成功宿主自动清缓存重载本章
@@ -1220,6 +1275,10 @@ fun ReaderRoute(
                 highlightRulesSupported = highlightRulesSupported,
                 sharedLayout = EInkEngineRegistry.globalSettings.sharedLayout,
                 actions = typographyActions,
+                onApply = {
+                    viewModel.commitStyleSession()
+                    showTypographyDialog = false
+                },
                 onClose = { showTypographyDialog = false },
                 onBackdropClick = dismissToCleanReading,
             )
@@ -1243,6 +1302,10 @@ fun ReaderRoute(
                 onSetFooterPaddingBottom = viewModel::setFooterPaddingBottom,
                 onSetFooterPaddingLeft = viewModel::setFooterPaddingLeft,
                 onSetFooterPaddingRight = viewModel::setFooterPaddingRight,
+                onApply = {
+                    viewModel.commitStyleSession()
+                    showMarginDialog = false
+                },
                 onClose = { showMarginDialog = false },
                 onBackdropClick = dismissToCleanReading,
             )
@@ -1715,7 +1778,7 @@ internal fun ReaderScreen(
                             // 未命中与标记失效静默回落时共用
                             val zoneBehavior = {
                                 when (
-                                    currentTapZones.actionAt(
+                                    currentTapZones.resolveTap(
                                         offset.x, offset.y,
                                         size.width.toFloat(), size.height.toFloat(),
                                     )
@@ -1723,6 +1786,7 @@ internal fun ReaderScreen(
                                     ReaderTapZoneAction.MENU -> onCenterTap()
                                     ReaderTapZoneAction.NEXT_PAGE -> onNextPage()
                                     ReaderTapZoneAction.PREVIOUS_PAGE -> onPrevPage()
+                                    null -> Unit // 边缘误触保护带：忽略本次点按
                                 }
                             }
                             // 无选区点按（v2 Task 6，设计 §4「点已有标记」）：

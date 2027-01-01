@@ -29,14 +29,33 @@ import android.view.KeyEvent.KEYCODE_VOLUME_UP
  *    翻页键先于 Compose 树交给枢纽，空格若算翻页键，输入框里敲空格会
  *    变成翻页，故不纳入。完整模式阅读器的媒体上一曲/下一曲是切章语义，
  *    不纳入翻页；
- *  - 音量+ 上一页、音量- 下一页（受 [volumePagingEnabled] 控制），
- *    仅首按（repeatCount == 0）翻页，长按重复不翻（自定义键同款首按
- *    语义）；
+ *  - 音量+ 上一页、音量- 下一页（受 [volumePagingEnabled] 控制）；
+ *  - 长按连翻：三类翻页键共享 [longPressRepeat] 策略——首按（repeatCount == 0）
+ *    立即翻；长按后系统重复事件按策略触发：达到 startRepeat 才开始连翻，
+ *    加速前每 2 次重复翻一页（较慢间隔），accelerateAfter 之后每次重复都翻
+ *    （加速）；策略关闭时退回仅首按翻页；
  *  - 命中键（自定义/标准翻页键或生效中的音量键）抬起吞掉（true），
  *    保证按键对整体被消费；
  *  - 翻页边界不做判定：回调方（阅读页/各分页器）内部 canPage 守卫，
  *    到头不动作、按键仍被消费。
  */
+/**
+ * 长按连翻策略（纯数据）：硬件重复事件的 repeatCount 为 1,2,3…
+ * 达到 [startRepeat] 后才翻第一页（等效长按延迟），[accelerateAfter] 之前
+ * 每 2 次重复翻一页（间隔较慢），之后每次重复都翻（间隔减半，等效加速）。
+ */
+internal data class LongPressRepeatPolicy(
+    val enabled: Boolean = true,
+    val startRepeat: Int = 2,
+    val accelerateAfter: Int = 6,
+) {
+    fun shouldRepeat(repeatCount: Int): Boolean {
+        if (!enabled || repeatCount < startRepeat) return false
+        if (repeatCount >= accelerateAfter) return true
+        return (repeatCount - startRepeat) % 2 == 0
+    }
+}
+
 internal fun pagingKeyEvent(
     action: Int,
     keyCode: Int,
@@ -47,14 +66,16 @@ internal fun pagingKeyEvent(
     modalPresent: Boolean,
     onPageUp: () -> Unit,
     onPageDown: () -> Unit,
+    longPressRepeat: LongPressRepeatPolicy = LongPressRepeatPolicy(),
 ): Boolean {
     if (modalPresent) return false
+    val pageNow = repeatCount == 0 || longPressRepeat.shouldRepeat(repeatCount)
     val isPrev = keyCode in prevKeyCodes
     val isNext = keyCode in nextKeyCodes
     if (isPrev || isNext) {
         return when (action) {
             ACTION_DOWN -> {
-                if (repeatCount == 0) {
+                if (pageNow) {
                     if (isPrev) onPageUp() else onPageDown()
                 }
                 true
@@ -74,7 +95,7 @@ internal fun pagingKeyEvent(
     if (isStandardPrev || isStandardNext) {
         return when (action) {
             ACTION_DOWN -> {
-                if (repeatCount == 0) {
+                if (pageNow) {
                     if (isStandardPrev) onPageUp() else onPageDown()
                 }
                 true
@@ -89,12 +110,12 @@ internal fun pagingKeyEvent(
     return when (action) {
         ACTION_DOWN -> when (keyCode) {
             KEYCODE_VOLUME_UP -> {
-                if (repeatCount == 0) onPageUp()
+                if (pageNow) onPageUp()
                 true
             }
 
             KEYCODE_VOLUME_DOWN -> {
-                if (repeatCount == 0) onPageDown()
+                if (pageNow) onPageDown()
                 true
             }
 

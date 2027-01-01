@@ -38,8 +38,8 @@ fun EInkHorizontalDivider(
     )
 }
 
-/** Default divider thickness (1dp). */
-private val DefaultDividerThickness = 1.dp
+/** Default divider thickness（2dp：墨水屏上 1dp 易被抗锯齿成浅灰，2dp 更稳定）。 */
+private val DefaultDividerThickness = 2.dp
 
 /**
  * A vertical divider drawn as a flat filled box — no shadow, no gradient.

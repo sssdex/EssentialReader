@@ -15,6 +15,20 @@ enum class ReaderTapZoneAction(val encoded: Int) {
 }
 
 /**
+ * 阅读页点击策略：左右大触控区 + 防误触边缘阈值。
+ *
+ * [largeSideZones] 开启时左右各 [sideZoneFraction] 宽的全高条带直接作为
+ * 上一页 / 下一页（左=上一页、右=下一页），不受九宫格布局影响；[edgeGuardFraction]
+ * 是左右最外侧的误触保护带，落在其中不触发任何动作（正常翻阅时手指靠边仍
+ * 有中间区域可用）。关闭 [largeSideZones] 时完全回落到 [actionAt] 九宫格。
+ */
+data class ReaderTapZonePolicy(
+    val largeSideZones: Boolean = true,
+    val sideZoneFraction: Float = 0.20f,
+    val edgeGuardFraction: Float = 0.02f,
+)
+
+/**
  * 阅读页点击分区（3×3 九宫格，完整模式「点击区域设置」的 E-Ink 简化版）。
  *
  * - 几何：与完整模式 ReaderTapActionGrid 同款三等分（actionAt），
@@ -47,6 +61,33 @@ data class ReaderTapZoneGrid(
             middleLeft, middleCenter, middleRight,
             bottomLeft, bottomCenter, bottomRight,
         )
+
+    /**
+     * 阅读页实际点按解析：先判防误触边缘保护带（返回 null = 本次点按忽略），
+     * 再判左右大触控区（左=上一页、右=下一页），最后回落九宫格 [actionAt]。
+     * 量测未就绪（宽高非正）仍回落中中格菜单，与 [actionAt] 一致。
+     */
+    fun resolveTap(
+        x: Float,
+        y: Float,
+        width: Float,
+        height: Float,
+        policy: ReaderTapZonePolicy = ReaderTapZonePolicy(),
+    ): ReaderTapZoneAction? {
+        if (width <= 0f || height <= 0f) return middleCenter
+        if (policy.edgeGuardFraction > 0f) {
+            val guardX = width * policy.edgeGuardFraction
+            val guardY = height * policy.edgeGuardFraction
+            if (x <= guardX || x >= width - guardX || y <= guardY || y >= height - guardY) {
+                return null
+            }
+        }
+        if (policy.largeSideZones && policy.sideZoneFraction > 0f) {
+            if (x <= width * policy.sideZoneFraction) return ReaderTapZoneAction.PREVIOUS_PAGE
+            if (x >= width * (1f - policy.sideZoneFraction)) return ReaderTapZoneAction.NEXT_PAGE
+        }
+        return actionAt(x, y, width, height)
+    }
 
     /**
      * 命中测试（三等分，边界归属右/下格）：点按坐标 → 所在格动作。

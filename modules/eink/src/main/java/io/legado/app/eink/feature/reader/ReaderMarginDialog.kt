@@ -37,6 +37,7 @@ internal fun ReaderMarginDialog(
     onSetFooterPaddingBottom: (Int) -> Unit,
     onSetFooterPaddingLeft: (Int) -> Unit,
     onSetFooterPaddingRight: (Int) -> Unit,
+    onApply: () -> Unit,
     onClose: () -> Unit,
     onBackdropClick: () -> Unit,
 ) {
@@ -46,7 +47,10 @@ internal fun ReaderMarginDialog(
         title = "边距调整",
         onClose = onClose,
         onBackdropClick = onBackdropClick,
-        showActions = false,
+        showActions = true,
+        confirmText = "应用",
+        cancelText = "取消",
+        onConfirm = onApply,
         // 页签行放面板级插槽（无横向内边距）：底部结构线与标题分隔线一样
         // 通到面板左右边缘
         belowTitle = {
