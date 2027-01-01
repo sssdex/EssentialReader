@@ -111,4 +111,11 @@ sealed interface EInkScreen {
      * 缓存，返回阅读页/重开书籍后按新规则净化正文与标题。
      */
     data object ReplaceRules : EInkScreen
+
+    /**
+     * 导入本地书籍（入口：「我的 → 导入本地书籍」；宿主注册
+     * LocalBookImportEngine 才渲染入口）：多选书籍文件或选择文件夹批量
+     * 导入 TXT/EPUB/UMD/PDF/MOBI/AZW3/MD 等本地书到书架。
+     */
+    data object LocalBookImport : EInkScreen
 }

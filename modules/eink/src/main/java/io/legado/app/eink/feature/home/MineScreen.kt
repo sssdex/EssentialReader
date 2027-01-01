@@ -66,6 +66,7 @@ internal fun MineScreen(
     onOpenRefreshSettings: () -> Unit = {},
     onOpenBookSource: () -> Unit = {},
     onOpenReplaceRules: () -> Unit = {},
+    onOpenLocalBookImport: () -> Unit = {},
     onOpenFullMode: (() -> Unit)? = null,
     onOpenThemeDebug: () -> Unit = {},
     onOpenComponentGallery: () -> Unit = {},
@@ -148,6 +149,16 @@ internal fun MineScreen(
                     label = "替换净化",
                     sublabel = "内容替换与正则净化规则",
                     onClick = onOpenReplaceRules
+                )
+            }
+            item { EInkHorizontalDivider() }
+        }
+        if (EInkEngineRegistry.localBookImportEngine != null) {
+            item {
+                MineEntry(
+                    label = "导入本地书籍",
+                    sublabel = "TXT / EPUB 等本地文件加入书架",
+                    onClick = onOpenLocalBookImport
                 )
             }
             item { EInkHorizontalDivider() }

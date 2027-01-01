@@ -59,6 +59,7 @@ import io.legado.app.eink.feature.changesource.ChangeSourceRoute
 import io.legado.app.eink.feature.home.FontSettingsRoute
 import io.legado.app.eink.feature.home.HomeRoute
 import io.legado.app.eink.feature.home.PagingSettingsRoute
+import io.legado.app.eink.feature.home.LocalBookImportRoute
 import io.legado.app.eink.feature.home.RefreshSettingsRoute
 import io.legado.app.eink.feature.replacerule.ReplaceRuleManageRoute
 import io.legado.app.eink.feature.booksource.BookSourceManageRoute
@@ -243,6 +244,9 @@ fun EInkApp(
                                 onOpenReplaceRules = {
                                     controller.navigate(EInkScreen.ReplaceRules)
                                 },
+                                onOpenLocalBookImport = {
+                                    controller.navigate(EInkScreen.LocalBookImport)
+                                },
                                 onOpenBookSource = {
                                     controller.navigate(EInkScreen.BookSource)
                                 },
@@ -401,6 +405,12 @@ fun EInkApp(
 
                                 is EInkScreen.ReplaceRules -> {
                                     ReplaceRuleManageRoute(
+                                        onBack = { controller.pop() },
+                                    )
+                                }
+
+                                is EInkScreen.LocalBookImport -> {
+                                    LocalBookImportRoute(
                                         onBack = { controller.pop() },
                                     )
                                 }
