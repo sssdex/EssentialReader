@@ -228,7 +228,7 @@ object EInkBridge {
             appUpdateEngine = ProductEngines.updates,
             marksEngine = MarksEngineImpl,
             bookshelfGroupEngine = BookshelfGroupEngineImpl,
-            backupSyncEngine = if (BuildConfig.EINK_ONLY) null else BackupSyncEngineImpl,
+            backupSyncEngine = BackupSyncEngineImpl,
             bookSourceEngine = BookSourceEngineImpl,
             replaceRuleEngine = ReplaceRuleEngineImpl,
             localBookImportEngine = LocalBookImportEngineImpl,
