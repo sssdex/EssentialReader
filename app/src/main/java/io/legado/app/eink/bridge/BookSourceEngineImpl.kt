@@ -6,7 +6,6 @@ import io.legado.app.data.repository.BookSourceRepository
 import io.legado.app.eink.contract.BookSourceEngine
 import io.legado.app.eink.contract.BookSourceEntryUiModel
 import io.legado.app.help.CacheManager
-import io.legado.app.eink.SourceLoginActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -39,7 +38,7 @@ internal object BookSourceEngineImpl : BookSourceEngine, KoinComponent {
         name = bookSourceName,
         group = bookSourceGroup,
         enabled = enabled,
-        hasLoginUrl = hasLoginUrl,
+        hasLoginUrl = ProductEngines.login != null && hasLoginUrl,
         customOrder = customOrder,
         weight = weight,
         lastUpdateTime = lastUpdateTime,
@@ -47,6 +46,7 @@ internal object BookSourceEngineImpl : BookSourceEngine, KoinComponent {
     )
 
     override suspend fun loginStates(): Map<String, Boolean> = withContext(Dispatchers.IO) {
+        if (ProductEngines.login == null) return@withContext emptyMap()
         // 只查配置了登录地址的源（BookSourcePart 视图内联 hasLoginUrl 条件）
         appDb.bookSourceDao.allPart
             .filter { it.hasLoginUrl }
@@ -80,12 +80,6 @@ internal object BookSourceEngineImpl : BookSourceEngine, KoinComponent {
         bookSourceRepository.deleteSourceParts(urls.map { BookSourcePart(bookSourceUrl = it) })
     }
 
-    override fun openSourceLogin(sourceKey: String): Boolean {
-        // 登录界面（表单/WebView/验证码）由完整模式同款 Compose 界面承载，
-        // 经薄宿主 SourceLoginActivity 覆盖在 E-Ink 界面之上——MainActivity
-        // 深链会被 eInkMode 分流弹回，不可作宿主
-        val activity = EInkBridge.hostActivity() ?: return false
-        activity.startActivity(SourceLoginActivity.createIntent(activity, sourceKey))
-        return true
-    }
+    override fun openSourceLogin(sourceKey: String): Boolean =
+        ProductEngines.login?.invoke(sourceKey) ?: false
 }

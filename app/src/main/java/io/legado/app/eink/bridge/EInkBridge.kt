@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.net.Uri
 import androidx.compose.runtime.mutableStateOf
+import io.legado.app.BuildConfig
 import io.legado.app.constant.PreferKey
 import io.legado.app.data.entities.BookGroup
 import io.legado.app.domain.gateway.CoverSettingsGateway
@@ -211,11 +212,11 @@ object EInkBridge {
             bookDetailEngine = BookDetailEngineImpl,
             changeSourceEngine = ChangeSourceEngineImpl,
             coverEngine = CoverEngineImpl,
-            readerEngine = ReaderEngineImpl,
-            appUpdateEngine = AppUpdateEngineImpl,
+            readerEngine = ProductEngines.reader,
+            appUpdateEngine = ProductEngines.updates,
             marksEngine = MarksEngineImpl,
             bookshelfGroupEngine = BookshelfGroupEngineImpl,
-            backupSyncEngine = BackupSyncEngineImpl,
+            backupSyncEngine = if (BuildConfig.EINK_ONLY) null else BackupSyncEngineImpl,
             bookSourceEngine = BookSourceEngineImpl,
         )
         // 封面开关为快照状态缓存：每次进入 E-Ink 与宿主设置快照对齐，
@@ -518,9 +519,12 @@ private object GlobalSettingsImpl : GlobalSettings, KoinComponent {
         get() = readSettingsGateway.currentSettings.shareLayout
 
 
+    override val supportsReviewBubbles: Boolean get() = !BuildConfig.EINK_ONLY
+
     override var showReviewBubbles: Boolean
-        get() = readSettingsGateway.currentSettings.showReviewBubbles
+        get() = supportsReviewBubbles && readSettingsGateway.currentSettings.showReviewBubbles
         set(value) {
+            if (!supportsReviewBubbles) return
             einkSettingsWriteScope.launch {
                 readSettingsGateway.update { it.copy(showReviewBubbles = value) }
             }

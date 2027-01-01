@@ -3,6 +3,7 @@ package io.legado.app.help
 import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.os.Build
+import io.legado.app.BuildConfig
 import io.legado.app.constant.PreferKey
 import io.legado.app.help.config.AppConfigStore
 import io.legado.app.ui.main.Launcher0
@@ -42,7 +43,7 @@ object LauncherIconHelp {
 
     @Synchronized
     fun changeIcon(icon: String?) {
-        if (icon.isNullOrEmpty()) return
+        if (BuildConfig.EINK_ONLY || icon.isNullOrEmpty()) return
         val requested = componentNames.firstOrNull {
             icon.equals(it.className.substringAfterLast('.'), ignoreCase = true)
         } ?: main

@@ -14,6 +14,26 @@ import kotlin.reflect.full.primaryConstructor
 class ReadSettingsMappingTest {
 
     @Test
+    fun immersiveDefaultsRespectExplicitPreferences() {
+        val repository = ReadSettingsRepository(
+            settingsRepository = SettingsRepository(),
+            preferencesFlow = MutableStateFlow(mutablePreferencesOf()),
+        )
+        val default = io.legado.app.BuildConfig.EINK_ONLY
+        with(repository) {
+            val initial = mutablePreferencesOf().toReadSettings()
+            assertEquals(default, initial.hideStatusBar)
+            assertEquals(default, initial.hideNavigationBar)
+            val saved = mapOf(
+                PreferKey.hideStatusBar to !default,
+                PreferKey.hideNavigationBar to !default,
+            ).toTestPreferences().toReadSettings()
+            assertEquals(!default, saved.hideStatusBar)
+            assertEquals(!default, saved.hideNavigationBar)
+        }
+    }
+
+    @Test
     fun `旧亮度键仍可读取但只写入独立键`() {
         val repository = ReadSettingsRepository(
             settingsRepository = SettingsRepository(),

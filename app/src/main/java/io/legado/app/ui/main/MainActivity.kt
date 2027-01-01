@@ -440,8 +440,8 @@ open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // isFirstOpenApp 读取即消费，欢迎页优先于墨水屏分流。
-        val firstOpen = LocalConfig.isFirstOpenApp
-        if (!firstOpen && AppConfigStore.getBoolean(PreferKey.eInkMode) == true) {
+        val firstOpen = !BuildConfig.EINK_ONLY && LocalConfig.isFirstOpenApp
+        if (BuildConfig.EINK_ONLY || (!firstOpen && AppConfigStore.getBoolean(PreferKey.eInkMode) == true)) {
             isRedirecting = true
             super.onCreate(savedInstanceState)
             startActivity<EInkMainActivity>()

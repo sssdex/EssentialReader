@@ -1,6 +1,7 @@
 package io.legado.app.feature.reader.legacy
 
 import android.os.Build
+import io.legado.app.BuildConfig
 import io.legado.app.domain.gateway.ReadSettingsGateway
 import io.legado.app.feature.reader.core.layout.ReaderColumnMode
 import io.legado.app.feature.reader.core.layout.ReaderPageUnderline
@@ -62,7 +63,7 @@ object LegacyReaderPaginationStyleFactory : KoinComponent {
             textBottomJustify = settings.textBottomJustify,
             // 段评气泡显隐（完整设置 ReadSettings.showReviewBubbles；两条渲染轨同值消费：
             // 完整模式经本工厂、eink 模式经 ReaderChapterPager 序列化传递）
-            excludeActionImages = !settings.showReviewBubbles,
+            excludeActionImages = BuildConfig.EINK_ONLY || !settings.showReviewBubbles,
             pageUnderline = ReadBookConfig.underline
                 .takeIf { it && ReadBook.book?.isImage != true }
                 ?.let {

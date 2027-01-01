@@ -70,7 +70,7 @@ import io.legado.app.help.storage.Backup
 import io.legado.app.lib.theme.primaryColor
 import io.legado.app.model.BookCover
 import io.legado.app.utils.ChineseUtils
-import io.legado.app.utils.FirebaseManager
+import io.legado.app.eink.bridge.ProductEngines
 import io.legado.app.utils.LogUtils
 import io.legado.app.utils.getPrefBoolean
 import io.legado.app.utils.getPrefString
@@ -113,7 +113,11 @@ class App : Application(), SingletonImageLoader.Factory {
         // 失去冷启动自动进入。键缺省即自带一次性守卫：迁移落盘后不再缺省，
         // 之后的 labEInkDisplay 开关不再影响 eInkMode；须早于 MainActivity
         // 冷启动分流读取
-        if (AppConfigStore.getBoolean(PreferKey.eInkMode) == null) {
+        if (BuildConfig.EINK_ONLY) {
+            if (AppConfigStore.getBoolean(PreferKey.eInkMode) != true) {
+                AppConfigStore.putBoolean(PreferKey.eInkMode, true)
+            }
+        } else if (AppConfigStore.getBoolean(PreferKey.eInkMode) == null) {
             AppConfigStore.getBoolean(PreferKey.labEInkDisplay)?.let { inherited ->
                 AppConfigStore.putBoolean(PreferKey.eInkMode, inherited)
             }
@@ -166,7 +170,7 @@ class App : Application(), SingletonImageLoader.Factory {
             get<AppLocaleGateway>().migrateLegacyLanguage(legacyLanguage)
         }
         applyDayNightInit(this)
-        if (getPrefString("app_theme", "0") == "12") {
+        if (!BuildConfig.EINK_ONLY && getPrefString("app_theme", "0") == "12") {
             if (themeGateway.currentSettings.customMode == "accent")
                 setTheme(R.style.ThemeOverlay_WhiteBackground)
 
@@ -199,7 +203,7 @@ class App : Application(), SingletonImageLoader.Factory {
             }
         }
         super.onCreate()
-        FirebaseManager.init(this)
+        ProductEngines.analyticsInitializer?.invoke(this)
         CrashHandler(this)
         if (isDebuggable) {
             ThreadUtils.setThreadAssertsDisabledForTesting(true)
@@ -238,7 +242,7 @@ class App : Application(), SingletonImageLoader.Factory {
                     withContext(Main) { ThemeConfigStore.initNightMode() }
                 }
         }
-        Coroutine.async {
+        if (!BuildConfig.EINK_ONLY) Coroutine.async {
             // 仅处理旧版遗留图标和用户主动换图标，模式切换不再改桌面入口。
             LauncherIconHelp.migrateLegacyIcon()
             LifecycleHelp.appVisible
@@ -379,12 +383,11 @@ class App : Application(), SingletonImageLoader.Factory {
 
         //向notification manager 提交channel
         notificationManager.createNotificationChannels(
-            listOf(
-                downloadChannel,
-                bookSourceCheckChannel,
-                readAloudChannel,
-                webChannel
-            )
+            if (BuildConfig.EINK_ONLY) {
+                listOf(downloadChannel, bookSourceCheckChannel)
+            } else {
+                listOf(downloadChannel, bookSourceCheckChannel, readAloudChannel, webChannel)
+            }
         )
     }
 

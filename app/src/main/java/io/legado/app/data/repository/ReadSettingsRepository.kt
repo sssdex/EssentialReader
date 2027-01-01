@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import io.legado.app.BuildConfig
 import io.legado.app.constant.PreferKey
 import io.legado.app.constant.ReadMenuBlurMode
 import io.legado.app.constant.ReadMenuBlurStyle
@@ -366,8 +367,8 @@ class ReadSettingsRepository(
         return ReadSettings(
             screenOrientation = compatDsValue(Keys.ScreenOrientation, "0"),
             keepLight = compatDsValue(Keys.KeepLight, "0"),
-            hideStatusBar = compatDsValue(Keys.HideStatusBar, false),
-            hideNavigationBar = compatDsValue(Keys.HideNavigationBar, false),
+            hideStatusBar = compatDsValue(Keys.HideStatusBar, BuildConfig.EINK_ONLY),
+            hideNavigationBar = compatDsValue(Keys.HideNavigationBar, BuildConfig.EINK_ONLY),
             paddingDisplayCutouts = compatDsValue(Keys.PaddingDisplayCutouts, false),
             titleBarMode = compatDsValue(Keys.TitleBarMode, "1"),
             menuAlpha = compatDsValue(Keys.MenuAlpha, 100),

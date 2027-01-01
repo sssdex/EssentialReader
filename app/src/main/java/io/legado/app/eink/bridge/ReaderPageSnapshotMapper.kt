@@ -117,6 +117,7 @@ internal object ReaderPageSnapshotMapper {
                     paginationStyle.bodyTextHeightPx + paginationStyle.lineSpacingExtra,
             ),
             imageLoader = ::defaultImageLoader,
+            interactiveLinks = !io.legado.app.BuildConfig.EINK_ONLY,
         )
 
     /** 纯函数核心（单测直接喂规格与 SDK 版本）。 */
@@ -134,6 +135,7 @@ internal object ReaderPageSnapshotMapper {
         titleBaseline: ReaderChunkBaseline = ReaderChunkBaseline(),
         /** 正文行覆盖判定基线（缺省同上）。 */
         contentBaseline: ReaderChunkBaseline = ReaderChunkBaseline(),
+        interactiveLinks: Boolean = true,
     ): ReaderPageSnapshot {
         val staged = ArrayList<LineBuffer>()
         val images = ArrayList<ReaderImageSlot>()
@@ -150,7 +152,7 @@ internal object ReaderPageSnapshotMapper {
         // 只解析本地书）：且只下发书内链接（与完整模式/加载器同一把尺，见
         // [isInternalLink]）——网络书、外链与不支持的协议不下发、不带下划线，
         // 点按行为与该特性引入前一致
-        val linkPassthrough = sessionBook?.isLocal == true
+        val linkPassthrough = interactiveLinks && sessionBook?.isLocal == true
 
         // 按下标遍历：段落标记要向后找同行的条目首个文本字形
         for (elementIndex in page.elements.indices) {
@@ -237,7 +239,7 @@ internal object ReaderPageSnapshotMapper {
                             // 交互元数据原样透传（点击动作分派用，见契约
                             // ReaderImageSlot KDoc）；与几何测量无关
                             source = element.source,
-                            action = element.action,
+                            action = element.action.takeIf { interactiveLinks },
                             // 书内链接（外层 <a href> 包住的小图）：模块点按命中后经
                             // loadInPageNote 取注释正文（0.8.5）；非本地书与外链不下发
                             link = element.link?.takeIf { linkPassthrough && isInternalLink(it) },

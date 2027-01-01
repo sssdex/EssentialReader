@@ -142,6 +142,7 @@ class ReaderPageSnapshotMapperTest {
         sdkInt: Int = 30,
         sessionBook: Book? = null,
         contentBaseline: ReaderChunkBaseline = ReaderChunkBaseline(),
+        interactiveLinks: Boolean = true,
     ) = ReaderPageSnapshotMapper.mapWithSpecs(
         page = readerPage(elements.toList()),
         titleSpec = titleSpec,
@@ -151,6 +152,7 @@ class ReaderPageSnapshotMapperTest {
         readProgress = "12.3%",
         imageLoader = { _, _ -> { _, _ -> null } },
         contentBaseline = contentBaseline,
+        interactiveLinks = interactiveLinks,
     )
 
     /** 直接喂元素样式（高亮规则字体覆盖/自定义颜色的元素构造用）。 */
@@ -1190,6 +1192,21 @@ class ReaderPageSnapshotMapperTest {
         val marker = snapshot.markers.single()
         assertEquals(40f, marker.textSizePx, 0.001f)
         assertEquals(0xFF636363.toInt(), marker.colorArgb)
+    }
+
+    @Test
+    fun disabledLinksKeepTextAndImagesWithoutClickTargets() {
+        val page = mapElements(
+            textElement(0f, 100f, "注", link = "#fn1"),
+            imageElement(0f, 120f, 20f, 140f, src = "cover", action = "open()", link = "#fn1"),
+            sessionBook = localBook(),
+            interactiveLinks = false,
+        )
+        assertTrue(page.lines.single().links.isEmpty())
+        val image = page.images.single()
+        assertEquals("cover", image.source)
+        assertNull(image.action)
+        assertNull(image.link)
     }
 
     // ==== 页内注释链接折 run（ReaderLinkRun 非 data class，断言逐字段比较）====

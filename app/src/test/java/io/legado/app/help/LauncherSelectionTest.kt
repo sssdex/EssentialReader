@@ -2,6 +2,9 @@ package io.legado.app.help
 
 import android.app.Application
 import android.content.ComponentName
+import android.content.Intent
+import io.legado.app.BuildConfig
+import io.legado.app.eink.EInkMainActivity
 import android.content.pm.PackageManager
 import io.legado.app.constant.PreferKey
 import io.legado.app.help.storage.alwaysIgnoredPreferenceKeys
@@ -18,9 +21,25 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [35])
 class LegacyLauncherTest {
-    @Test fun legacyIconAlsoUsesMainActivityForModeSelection() {
+    @Test fun launcherMatchesProductAndLegacyComponentsAreIsolated() {
         val app = RuntimeEnvironment.getApplication()
         val legacy = ComponentName(app, "io.legado.app.eink.LauncherEInk")
+        if (BuildConfig.EINK_ONLY) {
+            val pm = app.packageManager
+            val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                .setPackage(app.packageName)
+            val activity = pm.queryIntentActivities(intent, PackageManager.MATCH_DISABLED_COMPONENTS)
+                .single().activityInfo
+            assertEquals(EInkMainActivity::class.java.name, activity.name)
+            assertTrue(activity.enabled && activity.exported)
+            val pkg = pm.getPackageInfo(app.packageName,
+                PackageManager.GET_SERVICES or PackageManager.GET_ACTIVITIES or PackageManager.MATCH_DISABLED_COMPONENTS)
+            assertTrue(pkg.activities.orEmpty().none { it.name == legacy.className })
+            val excluded = setOf("AudioPlayService", "VideoPlayService", "WebService", "WebTileService",
+                "TTSReadAloudService", "HttpReadAloudService", "BaseReadAloudService", "VideoFloatingWindow")
+            assertTrue(pkg.services.orEmpty().none { it.name.substringAfterLast('.') in excluded })
+            return
+        }
         val info = app.packageManager.getActivityInfo(legacy, PackageManager.MATCH_DISABLED_COMPONENTS)
         assertEquals(MainActivity::class.java.name, info.targetActivity)
         assertTrue(!info.enabled)

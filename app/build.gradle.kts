@@ -9,7 +9,6 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.room)
     alias(libs.plugins.ksp)
-    alias(libs.plugins.google.services)
     alias(libs.plugins.baselineprofile)
 }
 
@@ -155,12 +154,14 @@ android {
         // 基础产品：不含本地推理运行时与内置模型；云端 OCR、AI 识图/翻译保持可用。
         create("core") {
             dimension = "engine"
+            buildConfigField("boolean", "EINK_ONLY", "true")
             buildConfigField("boolean", "MANGA_LOCAL_ENGINE", "false")
         }
         // 漫画增强版：内置 ML Kit、ONNX Runtime、气泡模型和本地引擎装配。
         // 产品标记与变体名统一用 comic，不再叫 full——它相对 core 多的就是漫画本地翻译能力。
         create("comic") {
             dimension = "engine"
+            buildConfigField("boolean", "EINK_ONLY", "false")
             buildConfigField("boolean", "MANGA_LOCAL_ENGINE", "true")
             proguardFile("proguard-manga-engine.pro")
         }
@@ -198,6 +199,24 @@ android {
             isIncludeAndroidResources = true
         }
     }
+}
+
+// 不在整个应用上应用 Google Services 插件。沿用原任务生成 comic 专属资源。
+androidComponents.onVariants(androidComponents.selector().withFlavor("engine" to "comic")) { variant ->
+    val variantName = variant.name
+    val json = layout.projectDirectory.file("google-services.json").asFile
+    val appId = variant.applicationId
+    val generate = tasks.register<com.google.gms.googleservices.GoogleServicesTask>(
+        "process${variantName.replaceFirstChar { it.uppercase() }}GoogleServices"
+    ) {
+        applicationId.set(appId)
+        googleServicesJsonFiles.set(listOf(json))
+        missingGoogleServicesStrategy.set(
+            com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy.ERROR
+        )
+        gmpAppId.set(layout.buildDirectory.file("generated/gmp/$variantName/gmpAppId.txt"))
+    }
+    variant.sources.res?.addGeneratedSourceDirectory(generate) { it.outputDirectory }
 }
 
 kotlin {
@@ -295,9 +314,9 @@ dependencies {
     // 书源 JS 通过 Packages.cn.hutool.* 调用，保留在 classpath（应用代码不依赖，见 AGENTS.md）
     implementation(libs.hutool.crypto)
     //noinspection GradleDependency
-    implementation(platform(libs.firebase.bom))
-    implementation(libs.firebase.analytics)
-    implementation(libs.firebase.perf)
+    "comicImplementation"(platform(libs.firebase.bom))
+    "comicImplementation"(libs.firebase.analytics)
+    "comicImplementation"(libs.firebase.perf)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.palette)
     implementation(libs.androidx.biometric)

@@ -1,6 +1,6 @@
 [submodule "eink-lib"]
 	path = eink-lib
-	url = https://github.com/Mupceet/EssentialReader.git
+	url = https://github.com/sssdex/EssentialReader.git
 	branch = eink/lib
 [submodule "modules/miuix"]
 	path = modules/miuix
