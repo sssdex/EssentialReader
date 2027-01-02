@@ -163,6 +163,31 @@ class ChapterRecoveryHttpTest {
     }
 
     @Test
+    fun searchRecordRoundTripsThroughDetailTocAndContent() = runBlocking(Dispatchers.IO) {
+        source.searchUrl = "$base/fast?q={{key}}"
+        source.ruleSearch = SearchRule(bookList = "tag.a", name = "text", bookUrl = "href")
+        source.ruleBookInfo = BookInfoRule(tocUrl = "tag.a@href")
+        val db = database.database
+        db.bookSourceDao.insert(source)
+        val rows = WebBook.searchBookAwait(source, "Fast", 1)
+        assertEquals("$base/book", rows.single().bookUrl)
+        db.searchBookDao.insert(rows)
+        val found = checkNotNull(db.searchBookDao.getSearchBook(rows.single().bookUrl)).toBook()
+        try {
+            assertEquals(base, found.origin)
+            WebBook.getBookInfoAwait(source, found, canReName = false)
+            assertEquals("$base/toc", found.tocUrl)
+            val first = WebBook.getChapterListAwait(source, found, runPerJs = true).getOrThrow().single()
+            val text = WebBook.getContentAwait(source, found, first)
+            assertEquals(listOf("/fast", "/book", "/toc", "/fresh"), requests)
+            assertTrue(text.contains(freshBody))
+            assertEquals(text, BookHelp.getContent(found, first))
+        } finally {
+            BookHelp.clearCache(found)
+        }
+    }
+
+    @Test
     fun staleRequestRefreshesTocAndCachesOnlyValidContent() = runBlocking(Dispatchers.IO) {
         val content = WebBook.getContentAwait(source, book, chapter, nextChapterUrl = "next")
         assertTrue(content.contains(freshBody))
