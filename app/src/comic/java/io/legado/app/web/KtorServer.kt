@@ -33,12 +33,14 @@ import splitties.init.appCtx
 import java.io.ByteArrayOutputStream
 import java.io.File
 
-class KtorServer(private val port: Int) {
+internal fun createWebServer(port: Int): WebServer = KtorServer(port)
+
+internal class KtorServer(private val port: Int) : WebServer {
     private var server: EmbeddedServer<*, *>? = null
     private var wsServer: EmbeddedServer<*, *>? = null
     private val assetsWeb = AssetsWeb("web")
 
-    fun start() {
+    override fun start() {
         server = embeddedServer(CIO, port = port) {
             install(IgnoreTrailingSlash)
             install(ContentNegotiation) {
@@ -151,7 +153,7 @@ class KtorServer(private val port: Int) {
         }.start(wait = false)
     }
 
-    fun startWebSocket(wsPort: Int) {
+    override fun startWebSocket(wsPort: Int) {
         wsServer = embeddedServer(CIO, port = wsPort) {
             install(WebSockets)
             routing {
@@ -168,7 +170,7 @@ class KtorServer(private val port: Int) {
         }.start(wait = false)
     }
 
-    fun stop() {
+    override fun stop() {
         server?.stop(0, 0)
         wsServer?.stop(0, 0)
     }

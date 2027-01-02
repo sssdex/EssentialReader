@@ -83,9 +83,7 @@ internal object ChangeSourceEngineImpl : ChangeSourceEngine, KoinComponent {
     }
 
     override fun enabledSources(): List<SourceHandle> =
-        appDb.bookSourceDao.allEnabledPart
-            .mapNotNull { it.getBookSource() }
-            .filter { !it.bookSourceUrl.isBlank() }
+        appDb.bookSourceDao.allEnabled.inSearchOrder()
             .map { SourceHandleImpl(it) }
 
     override suspend fun cachedSourceBooks(

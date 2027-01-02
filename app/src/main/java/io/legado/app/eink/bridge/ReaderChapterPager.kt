@@ -211,7 +211,7 @@ internal class ReaderChapterPager(
         ReadBook.publishReaderPaginationEnvironment(
             widthPx = viewportWidth,
             heightPx = viewportHeight,
-            style = LegacyReaderPaginationStyleFactory.create(),
+            style = LegacyReaderPaginationStyleFactory.create().copy(isScroll = false),
             contentPaddingLeftPx = contentPadding.left,
             contentPaddingTopPx = contentPadding.top,
             contentPaddingRightPx = contentPadding.right,
@@ -332,7 +332,7 @@ internal class ReaderChapterPager(
             republishCachedSnapshots()
             return
         }
-        val style = LegacyReaderPaginationStyleFactory.create()
+        val style = LegacyReaderPaginationStyleFactory.create().copy(isScroll = false)
         // 规则哈希必须取 DB 活规则（loadEnabled）：durConfig.highlightRules 内嵌
         // 副本仅在排版配置导出时刷新，编辑规则后键不变会命中旧页缓存、样式不更新。
         // 主线程查库与完整模式 ReadBook.loadContent 同口径（Room allowMainThreadQueries）。
@@ -457,6 +457,10 @@ internal class ReaderChapterPager(
         generation: Long,
         notify: Boolean,
     ) {
+        if (notify && io.legado.app.BuildConfig.DEBUG) {
+            android.util.Log.d("EInkLayout", "viewport=" + viewportWidth + "x" + viewportHeight +
+                " columns=" + style.columnCount(viewportWidth, viewportHeight) + " pages=" + pages.size)
+        }
         val index = input.chapter.index
         val next = buildMap {
             putAll(chapters)

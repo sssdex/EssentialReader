@@ -2,7 +2,6 @@ package io.legado.app.domain.usecase
 
 import io.legado.app.constant.AppLog
 import io.legado.app.data.entities.BookSource
-import io.legado.app.data.entities.BookSourcePart
 import io.legado.app.data.entities.SearchBook
 import io.legado.app.domain.gateway.BookSearchGateway
 import io.legado.app.domain.model.BookSearchScope
@@ -34,6 +33,7 @@ data class BookSearchRequest(
     val matchMode: MatchMode,
     val concurrency: Int,
     val types: Set<Int>? = null,
+    val sourceTimeoutMs: Long = 60_000L,
 )
 
 sealed interface SearchRunEvent {
@@ -81,24 +81,15 @@ class SearchBooksUseCase(
         val keyword = request.keyword.trim()
         if (keyword.isBlank()) return@flow
 
-        val sourceParts = gateway.getBookSourceParts(request.scope)
-        if (sourceParts.isEmpty()) {
-            throw NoStackTraceException("启用书源为空")
-        }
-
-        val searchableSources = coroutineScope {
-            sourceParts.map { part ->
-                async(Dispatchers.IO) {
-                    val source = gateway.getBookSource(part.bookSourceUrl) ?: return@async null
-                    if (source.searchUrl.isNullOrBlank()) {
-                        return@async null
-                    }
-                    if (request.types != null && !request.types.contains(source.bookSourceType)) {
-                        return@async null
-                    }
-                    SearchableSource(part, source)
-                }
+        val sources = gateway.loadSearchSources(request.scope) ?: coroutineScope {
+            gateway.getBookSourceParts(request.scope).map { part ->
+                async(Dispatchers.IO) { gateway.getBookSource(part.bookSourceUrl) }
             }.awaitAll().filterNotNull()
+        }
+        if (sources.isEmpty()) throw NoStackTraceException("启用书源为空")
+        val searchableSources = sources.filter { source ->
+            !source.searchUrl.isNullOrBlank() &&
+                (request.types == null || source.bookSourceType in request.types)
         }
         if (searchableSources.isEmpty()) {
             throw NoStackTraceException("可搜索书源为空")
@@ -117,7 +108,7 @@ class SearchBooksUseCase(
             .flatMapMerge(concurrency) { searchableSource ->
                 flow {
                     control.awaitResumed()
-                    emit(searchSource(searchableSource, keyword, request.page, request.matchMode))
+                    emit(searchSource(searchableSource, keyword, request.page, request.matchMode, request.sourceTimeoutMs))
                 }.flowOn(Dispatchers.IO)
             }
             .collect { result ->
@@ -175,18 +166,18 @@ class SearchBooksUseCase(
     }.flowOn(Dispatchers.IO)
 
     private suspend fun searchSource(
-        searchableSource: SearchableSource,
+        source: BookSource,
         keyword: String,
         page: Int,
         matchMode: MatchMode,
+        timeoutMs: Long,
     ): SourceSearchResult {
         return try {
-            val source = searchableSource.source
             val supportsSearchPage = source.supportsSearchPage()
             if (page > 1 && !supportsSearchPage) {
                 return SourceSearchResult.Found(emptyList())
             }
-            val books = withTimeout(60000L) {
+            val books = withTimeout(timeoutMs) {
                 WebBook.searchBookAwait(
                     source,
                     keyword,
@@ -208,10 +199,6 @@ class SearchBooksUseCase(
 
 
 
-    private data class SearchableSource(
-        val part: BookSourcePart,
-        val source: BookSource,
-    )
     private sealed interface SourceSearchResult {
         data class Found(
             val books: List<SearchBook>,

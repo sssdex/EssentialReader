@@ -32,7 +32,8 @@ import io.legado.app.utils.startForegroundServiceCompat
 import io.legado.app.utils.startService
 import io.legado.app.utils.stopService
 import io.legado.app.utils.toastOnUi
-import io.legado.app.web.KtorServer
+import io.legado.app.web.WebServer
+import io.legado.app.web.createWebServer
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
 import splitties.init.appCtx
@@ -81,7 +82,7 @@ class WebService : BaseService() {
                 setReferenceCounted(false)
             }
     }
-    private var ktorServer: KtorServer? = null
+    private var ktorServer: WebServer? = null
     /**
      * Web 服务是用户主动开启的常驻本地服务器，用 specialUse 而不是 dataSync：
      * Android 15 起 dataSync 受「任意 24 小时累计 6 小时」配额限制，配额耗尽后
@@ -179,8 +180,8 @@ class WebService : BaseService() {
         val addressList = NetworkUtils.getLocalIPAddress()
         if (addressList.any()) {
             val port = getPort()
-            ktorServer = KtorServer(port)
             try {
+                ktorServer = checkNotNull(createWebServer(port)) { "Web console unavailable in this build" }
                 ktorServer?.start()
                 ktorServer?.startWebSocket(port + 1)
                 notificationList.clear()

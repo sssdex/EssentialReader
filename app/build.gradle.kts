@@ -202,6 +202,10 @@ android {
 }
 
 // 不在整个应用上应用 Google Services 插件。沿用原任务生成 comic 专属资源。
+androidComponents.onVariants(androidComponents.selector().withFlavor("engine" to "core")) { variant ->
+    variant.androidResources.ignoreAssetsPatterns.add("vue")
+}
+
 androidComponents.onVariants(androidComponents.selector().withFlavor("engine" to "comic")) { variant ->
     val variantName = variant.name
     val json = layout.projectDirectory.file("google-services.json").asFile
@@ -242,7 +246,9 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation("org.jetbrains.kotlin:kotlin-reflect:2.4.10")
     testImplementation(libs.androidx.compose.ui.test.junit4)
+    testImplementation(project(":modules:eink-designsystem"))
     testImplementation(libs.androidx.runner)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     androidTestImplementation(libs.bundles.androidTest)
@@ -267,8 +273,8 @@ dependencies {
     implementation(libs.lifecycle.service)
     implementation(libs.media.media)
     implementation(libs.media3.exoplayer)
-    implementation(libs.media3.exoplayer.hls)
-    implementation(libs.media3.exoplayer.dash)
+    "comicImplementation"(libs.media3.exoplayer.hls)
+    "comicImplementation"(libs.media3.exoplayer.dash)
     implementation(libs.media3.datasource.okhttp)
     implementation(libs.media3.ui)
     implementation(libs.splitties.appctx)
@@ -295,12 +301,12 @@ dependencies {
     implementation(libs.androidsvg)
     implementation(libs.glide.svg)
     implementation(libs.glide.recyclerview)
-    implementation(libs.ktor.server.core)
-    implementation(libs.ktor.server.cio)
-    implementation(libs.ktor.server.content.negotiation)
-    implementation(libs.ktor.serialization.gson)
-    implementation(libs.ktor.server.cors)
-    implementation(libs.ktor.server.websockets)
+    "comicImplementation"(libs.ktor.server.core)
+    "comicImplementation"(libs.ktor.server.cio)
+    "comicImplementation"(libs.ktor.server.content.negotiation)
+    "comicImplementation"(libs.ktor.serialization.gson)
+    "comicImplementation"(libs.ktor.server.cors)
+    "comicImplementation"(libs.ktor.server.websockets)
     implementation(libs.zxing.lite)
     implementation(libs.colorpicker)
     implementation(libs.colorpicker.compose)

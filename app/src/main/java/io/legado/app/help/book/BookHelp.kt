@@ -1,5 +1,7 @@
 package io.legado.app.help.book
 
+import io.legado.app.model.webBook.isRejectedChapterBody
+
 import android.graphics.BitmapFactory
 import android.os.ParcelFileDescriptor
 import android.system.Os
@@ -1285,7 +1287,11 @@ object BookHelp {
      */
     fun getContent(book: Book, bookChapter: BookChapter, themeFingerprint: String? = null): String? {
         if (themeFingerprint != null) {
-            return withThemedChapterCache(book, bookChapter, themeFingerprint) { it.readText() }
+            return withThemedChapterCache(book, bookChapter, themeFingerprint) { file ->
+                file.readText().takeUnless {
+                    isRejectedChapterBody(it) && !book.isLocal && !bookChapter.isVolume && !userEditStamp(file).isFile
+                }
+            }
         }
         return getContent(book, bookChapter) { cached -> LocalBook.upgradeCachedRubyText(book, bookChapter, cached) }
     }
@@ -1314,6 +1320,7 @@ object BookHelp {
             if (localRubyBook && rubyCacheStamp(file).isFile) return file.readText()
             val string = file.readText()
             if (string.isNotEmpty()) {
+                if (isRejectedChapterBody(string) && !book.isLocal && !bookChapter.isVolume) return null
                 if (!localRubyBook) return string
                 val upgraded = upgradeRubyCache(string) ?: return string
                 return persistRubyCacheUpgrade(book, bookChapter, file, string, upgraded)

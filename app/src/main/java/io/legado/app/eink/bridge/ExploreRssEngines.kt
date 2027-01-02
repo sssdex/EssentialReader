@@ -1,6 +1,7 @@
 package io.legado.app.eink.bridge
 
 import androidx.core.text.HtmlCompat
+import io.legado.app.data.appDb
 import io.legado.app.data.entities.RssArticle
 import io.legado.app.data.repository.BookSourceRepository
 import io.legado.app.data.repository.RssRepository
@@ -51,7 +52,11 @@ internal object ExploreEngineImpl : ExploreEngine, KoinComponent {
     ): List<ExploreBookUiModel> = withContext(Dispatchers.IO) {
         val source = bookSourceRepository.getBookSource(sourceUrl)
             ?: error("未找到书源")
-        WebBook.exploreBookAwait(source, kindUrl, page).map { book ->
+        // The detail route only carries the URL. Persist the full source record first,
+        // including tocUrl and rule variables that cannot be reconstructed from the label.
+        val books = WebBook.exploreBookAwait(source, kindUrl, page).filter { it.bookUrl.isNotBlank() }
+        if (books.isNotEmpty()) appDb.searchBookDao.insert(books)
+        books.map { book ->
             ExploreBookUiModel(
                 bookUrl = book.bookUrl,
                 name = book.name,

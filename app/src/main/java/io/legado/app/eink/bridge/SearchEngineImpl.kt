@@ -1,6 +1,7 @@
 package io.legado.app.eink.bridge
 
 import io.legado.app.data.appDb
+import io.legado.app.data.entities.BookSource
 import io.legado.app.data.entities.BookSourcePart
 import io.legado.app.data.entities.SearchBook
 import io.legado.app.data.entities.SearchKeyword
@@ -78,7 +79,7 @@ internal object SearchEngineImpl : SearchEngine, KoinComponent {
             history.map { SearchHistoryUiModel(word = it.word) }
         }
 
-    override suspend fun recordSearchQuery(key: String) {
+    override suspend fun recordSearchQuery(key: String): Unit = withContext(Dispatchers.IO) {
         appDb.searchKeywordDao.get(key)?.let {
             it.usage += 1
             it.lastUseTime = System.currentTimeMillis()
@@ -86,13 +87,13 @@ internal object SearchEngineImpl : SearchEngine, KoinComponent {
         } ?: appDb.searchKeywordDao.insert(SearchKeyword(key, 1))
     }
 
-    override suspend fun removeSearchHistory(word: String) {
+    override suspend fun removeSearchHistory(word: String): Unit = withContext(Dispatchers.IO) {
         appDb.searchKeywordDao.get(word)?.let { keyword ->
             appDb.searchKeywordDao.delete(keyword)
         }
     }
 
-    override suspend fun clearSearchHistory() {
+    override suspend fun clearSearchHistory() = withContext(Dispatchers.IO) {
         appDb.searchKeywordDao.deleteAll()
     }
 
@@ -123,6 +124,7 @@ internal object SearchEngineImpl : SearchEngine, KoinComponent {
                     // UseCase 会在源头过滤）
                     val scopeRaw = persistedSearchScope()
                     val matchMode = MatchMode.of(persistedMatchModeValue())
+                    var lastProgress = 0L
                     searchUseCase
                         .execute(
                             BookSearchRequest(
@@ -130,7 +132,8 @@ internal object SearchEngineImpl : SearchEngine, KoinComponent {
                                 page = 1,
                                 scope = BookSearchScope(scopeRaw),
                                 matchMode = matchMode,
-                                concurrency = downloadCacheSettingsGateway.currentSettings.threadCount,
+                                concurrency = downloadCacheSettingsGateway.currentSettings.threadCount.coerceIn(1, 16),
+                                sourceTimeoutMs = 20_000L,
                                 types = null,
                             ),
                             searchControl,
@@ -139,10 +142,13 @@ internal object SearchEngineImpl : SearchEngine, KoinComponent {
                             when (event) {
                                 SearchRunEvent.Started -> callback.onSearchStart()
                                 is SearchRunEvent.Progress -> {
-                                    callback.onSearchProgress(
-                                        event.processedSources,
-                                        event.totalSources
-                                    )
+                                    val now = android.os.SystemClock.elapsedRealtime()
+                                    if (event.processedSources == 1 || event.processedSources == event.totalSources ||
+                                        now - lastProgress >= 250L
+                                    ) {
+                                        callback.onSearchProgress(event.processedSources, event.totalSources)
+                                        lastProgress = now
+                                    }
                                     if (event.upsertBooks.isNotEmpty()) {
                                         callback.onSearchSuccess(
                                             event.upsertBooks.map { it.toUiModel() }
@@ -202,6 +208,18 @@ internal object SearchEngineImpl : SearchEngine, KoinComponent {
 /** BookSearchGateway 的 DAO 直连最小实现（与 SearchRepositoryImpl 同语义）。 */
 private object AppDbSearchGateway : BookSearchGateway {
 
+    override suspend fun loadSearchSources(scope: BookSearchScope): List<BookSource> =
+        withContext(Dispatchers.IO) {
+            val dao = appDb.bookSourceDao
+            val selected = when {
+                scope.isAll -> dao.allEnabled
+                scope.isSource -> scope.sourceUrls.distinct().mapNotNull(dao::getBookSource)
+                else -> scope.groupNames.flatMap(dao::getEnabledByGroup).distinctBy { it.bookSourceUrl }
+            }
+            val sources = if (selected.isEmpty() && !scope.isAll) dao.allEnabled else selected
+            sources.inSearchOrder()
+        }
+
     override suspend fun getBookSourceParts(
         scope: BookSearchScope,
     ): List<BookSourcePart> = withContext(Dispatchers.IO) {
@@ -236,3 +254,10 @@ private object AppDbSearchGateway : BookSearchGateway {
         }
     }
 }
+
+/** Prefer measured responsive sources. Keep the configured order for ties and untested sources. */
+internal fun List<BookSource>.inSearchOrder(): List<BookSource> = asSequence()
+    .filter { it.bookSourceUrl.isNotBlank() && !it.searchUrl.isNullOrBlank() }
+    .sortedWith(compareBy<BookSource> { it.respondTime.takeIf { ms -> ms > 0 } ?: 180_000L }
+        .thenBy { it.customOrder })
+    .toList()

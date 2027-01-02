@@ -195,6 +195,9 @@ object BookContent {
         if (!bookChapter.isVolume && contentStr.isBlank()) {
             throw ContentEmptyException("内容为空")
         }
+        if (!bookChapter.isVolume && isRejectedChapterBody(contentStr)) {
+            throw ChapterParametersRejected()
+        }
         val writeError = if (needSave) BookHelp.saveContent(book, bookChapter, contentStr, theme) else null
         return ChapterContentResult(contentStr, theme?.fingerprint, writeError)
     }

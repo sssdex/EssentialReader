@@ -7,6 +7,7 @@ import io.legado.app.data.entities.BookSource
 import io.legado.app.data.entities.BookSourcePart
 import io.legado.app.data.entities.SearchBook
 import io.legado.app.exception.NoStackTraceException
+import io.legado.app.help.book.BookHelp
 import io.legado.app.help.book.ChapterCacheTheme
 import io.legado.app.help.book.addType
 import io.legado.app.help.book.removeAllBookType
@@ -471,6 +472,37 @@ object WebBook {
     }
 
     private suspend fun fetchContent(
+        bookSource: BookSource,
+        book: Book,
+        bookChapter: BookChapter,
+        nextChapterUrl: String?,
+        needSave: Boolean,
+    ): ChapterContentResult {
+        try {
+            return requestContent(bookSource, book, bookChapter, nextChapterUrl, needSave)
+        } catch (rejected: ChapterParametersRejected) {
+            // Do not fan out extra detail/TOC requests for downloads or background prefetch.
+            if (!needSave || bookChapter.index != book.durChapterIndex ||
+                book.bookUrl != bookChapter.bookUrl || book.origin != bookSource.bookSourceUrl
+            ) throw rejected
+            currentCoroutineContext().ensureActive()
+            val fresh = book.copy()
+            if (bookSource.ruleBookInfo != null) {
+                getBookInfoAwait(bookSource, fresh, canReName = false)
+            }
+            if (fresh.bookUrl != book.bookUrl || fresh.tocUrl.isBlank()) throw rejected
+            val chapters = getChapterListAwait(bookSource, fresh, runPerJs = true).getOrThrow()
+            val chapter = matchingRefreshedChapter(bookChapter, chapters) ?: throw rejected
+            val next = chapters.getOrNull(chapter.index + 1)?.url
+            // One attempt only. Keep all speculative metadata and progress out of the database.
+            val result = requestContent(bookSource, fresh, chapter, next, needSave = false)
+            currentCoroutineContext().ensureActive()
+            val error = BookHelp.saveContent(book, bookChapter, result.content, coroutineContext[ChapterCacheTheme])
+            return result.copy(cacheWriteError = error)
+        }
+    }
+
+    private suspend fun requestContent(
         bookSource: BookSource,
         book: Book,
         bookChapter: BookChapter,

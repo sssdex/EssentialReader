@@ -327,7 +327,9 @@ internal object ReaderEngineImpl : ReaderEngine, KoinComponent {
         forceReloadToc: Boolean,
     ): ReaderPrepareResult {
         val book = (bookHandle as BookHandleImpl).book
-        if (!book.isLocal && book.tocUrl.isEmpty()) {
+        if (!book.isLocal && (book.tocUrl.isBlank() ||
+                (forceReloadToc && ReadBook.bookSource?.ruleBookInfo != null))
+        ) {
             val source = ReadBook.bookSource
                 ?: return ReaderPrepareResult.NoSource
             try {
@@ -576,6 +578,14 @@ internal object ReaderEngineImpl : ReaderEngine, KoinComponent {
                 readSettingsRepository.setTextFullJustify(value)
             }
         }
+        style.landscapeSpread?.let { enabled ->
+            val old = readSettingsRepository.currentSettings.doubleHorizontalPage
+            if (enabled != (old in setOf("1", "2", "3"))) {
+                styleScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    readSettingsRepository.setDoubleHorizontalPage(if (enabled) "2" else "0")
+                }
+            }
+        }
         style.bodyBottomJustify?.let { value ->
             styleScope.launch(start = CoroutineStart.UNDISPATCHED) {
                 readSettingsRepository.setTextBottomJustify(value)
@@ -681,6 +691,7 @@ internal object ReaderEngineImpl : ReaderEngine, KoinComponent {
         // 两端对齐 / 底部对齐：全局阅读设置，不随书
         bodyFullJustify = textFullJustify,
         bodyBottomJustify = textBottomJustify,
+        landscapeSpread = readSettingsRepository.currentSettings.doubleHorizontalPage in setOf("1", "2", "3"),
     )
 
     /** 正文正文字体取值：有文件用文件，否则按全局 systemTypefaces 映射系统预设。 */
