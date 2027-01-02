@@ -25,10 +25,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Book 实体句柄（模块侧只持有/回传，不解读）。 */
 internal class BookHandleImpl(val book: Book) : BookHandle
@@ -311,9 +309,9 @@ internal object BookDetailEngineImpl : BookDetailEngine {
         runCatching { appDb.searchBookDao.getEnableHasCover(book.name, cleanAuthor) }
             .getOrNull()
             ?.let { cached.addAll(it) }
-        if (searchOnline && cached.size < 2) {
-            val found = runCatching { searchCoverOnline(book, cleanAuthor) }
-                .getOrDefault(emptyList())
+        // The current cover and duplicate URLs are not alternatives. Honor an explicit online search.
+        if (searchOnline) {
+            val found = searchCoverOnline(book, cleanAuthor)
             if (found.isNotEmpty()) {
                 runCatching { appDb.searchBookDao.insert(found) }
                 cached.addAll(found)
@@ -356,37 +354,58 @@ internal object BookDetailEngineImpl : BookDetailEngine {
         options
     }
 
-    /** 对启用书源并发搜一轮封面候选（每源限时，失败静默）；结果仅作候选，不落库由调用方决定。 */
     private suspend fun searchCoverOnline(book: Book, cleanAuthor: String): List<SearchBook> =
         coroutineScope {
-            val sources = appDb.bookSourceDao.allEnabled
-                .asSequence()
-                .filter { !it.searchUrl.isNullOrBlank() }
+            val sources = appDb.bookSourceDao.allEnabled.inSearchOrder()
                 .take(COVER_SEARCH_SOURCE_LIMIT)
-                .toList()
-            if (sources.isEmpty()) return@coroutineScope emptyList()
-            val semaphore = Semaphore(6)
-            sources.map { source ->
-                async(Dispatchers.IO) {
-                    semaphore.withPermit {
-                        try {
-                            withTimeout(COVER_SEARCH_TIMEOUT_MS) {
+            val found = linkedMapOf<String, SearchBook>()
+            // A slow source cannot discard other sources' completed results. Stop scheduling
+            // after four distinct alternatives or the overall timeout.
+            withTimeoutOrNull(COVER_SEARCH_TIMEOUT_MS) {
+                for (batch in sources.chunked(6)) {
+                    batch.map { source ->
+                        async(Dispatchers.IO) {
+                            coverSourceResult(3_500L) {
                                 WebBook.searchBookAwait(
                                     source,
                                     book.name,
-                                    filter = { fName, fAuthor, _ ->
-                                        fName == book.name &&
-                                            (cleanAuthor.isBlank() || fAuthor.contains(cleanAuthor))
+                                    filter = { name, author, _ ->
+                                        matchesCoverBook(book.name, cleanAuthor, name, author)
                                     },
                                 ).onEach { it.releaseHtmlData() }
+                            }.let { results ->
+                                // Publish each source before the overall timeout can cancel its batch.
+                                synchronized(found) {
+                                    for (candidate in results) {
+                                        val url = candidate.coverUrl?.trim().orEmpty()
+                                        if (url.isNotEmpty() && url != book.coverUrl && url != book.customCoverUrl) {
+                                            found.putIfAbsent(url, candidate)
+                                        }
+                                    }
+                                }
                             }
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Throwable) {
-                            emptyList()
                         }
-                    }
+                    }.awaitAll()
+                    if (found.size >= 4) break
                 }
-            }.awaitAll().flatten()
+            }
+            found.values.toList()
         }
+}
+
+internal fun matchesCoverBook(title: String, author: String, name: String, by: String): Boolean {
+    fun normalize(value: String) = value.filterNot { it.isWhitespace() || it in "《》" }
+    return normalize(title).equals(normalize(name), ignoreCase = true) &&
+        (author.isBlank() || normalize(by).contains(normalize(author), ignoreCase = true))
+}
+
+internal suspend fun coverSourceResult(
+    timeout: Long,
+    fetch: suspend () -> List<SearchBook>,
+): List<SearchBook> = try {
+    withTimeoutOrNull(timeout) { fetch() }.orEmpty()
+} catch (e: CancellationException) {
+    throw e
+} catch (_: Exception) {
+    emptyList()
 }

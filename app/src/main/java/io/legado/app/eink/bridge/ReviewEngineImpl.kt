@@ -9,6 +9,14 @@ import io.legado.app.eink.contract.ReviewReplyUiModel
 import io.legado.app.eink.contract.ReviewRequest
 import io.legado.app.eink.contract.ReviewTabUiModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.suspendCancellableCoroutine
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.Response
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -53,6 +61,9 @@ import java.util.concurrent.TimeUnit
  */
 object ReviewEngineImpl : ReviewEngine {
 
+    private val repeatedSpaces = Regex("[\\t ]+")
+    private val repeatedBreaks = Regex("\\n{3,}")
+
     private const val MOBILE_UA =
         "Mozilla/5.0 (Linux; Android 13; Leaf5) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36"
 
@@ -61,6 +72,7 @@ object ReviewEngineImpl : ReviewEngine {
 
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
+            .callTimeout(24, TimeUnit.SECONDS)
             .connectTimeout(12, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
             .writeTimeout(20, TimeUnit.SECONDS)
@@ -109,7 +121,7 @@ object ReviewEngineImpl : ReviewEngine {
     // 墨阅
     // ====================================================================
 
-    private fun loadMoyue(
+    private suspend fun loadMoyue(
         parsed: ParsedReviewUrl,
         request: ReviewRequest,
         cursor: String?,
@@ -147,7 +159,10 @@ object ReviewEngineImpl : ReviewEngine {
                     }
                     val quoteJson = fetchJson(buildUrl("$base/api/v1/review/para_text", quoteParams))
                     quoteJson.optJSONObject("data")?.str("para_text") ?: ""
-                }.getOrDefault("")
+                }.getOrElse {
+                    if (it is CancellationException) throw it
+                    ""
+                }
             } else ""
             ReviewLoadResult(
                 title = request.label.ifBlank { "段评" },
@@ -178,12 +193,10 @@ object ReviewEngineImpl : ReviewEngine {
             val items = parseCommentArray(array)
             val pageInfo = data.optJSONObject("page_info")
             val total = maxOf(data.intOrNull("item_related_count") ?: 0, data.intOrNull("total") ?: 0)
-            var nextCursor = data.str("comment_next_offset").takeIf { it.isNotBlank() }
+            val nextCursor = data.str("comment_next_offset").takeIf { it.isNotBlank() }
                 ?: data.optJSONObject("next_offset")?.str("post_next_offset")?.takeIf { it.isNotBlank() }
                 ?: pageInfo?.str("next")?.takeIf { it.isNotBlank() }
-            var hasMore = data.bool("has_more") || pageInfo?.bool("has_more") == true
-            if (nextCursor.isNullOrBlank()) hasMore = false
-            if (nextCursor == null) nextCursor = null
+            val hasMore = data.bool("has_more") || pageInfo?.bool("has_more") == true
             ReviewLoadResult(
                 title = if (request.label.isBlank() || request.label == "段评") "本章说" else request.label,
                 totalCount = if (total > 0) total else items.size,
@@ -194,7 +207,7 @@ object ReviewEngineImpl : ReviewEngine {
         }
     }
 
-    private fun loadMoyueReplies(
+    private suspend fun loadMoyueReplies(
         parsed: ParsedReviewUrl,
         commentId: String,
         cursor: String?,
@@ -235,7 +248,7 @@ object ReviewEngineImpl : ReviewEngine {
     // 光遇聚合
     // ====================================================================
 
-    private fun loadGuangyu(
+    private suspend fun loadGuangyu(
         parsed: ParsedReviewUrl,
         request: ReviewRequest,
         tabId: String?,
@@ -258,9 +271,12 @@ object ReviewEngineImpl : ReviewEngine {
                     "cursor" to (cursor ?: ""),
                     "para_index" to para,
                 )
-                val data = requireData(
-                    fetchJson(buildUrl("$base/api/fanqie/comment/paragraph/list", params))
-                )
+                val data = fetchDataRetry(
+                    cursor, buildUrl("$base/api/fanqie/comment/paragraph/list", params)
+                ) { d ->
+                    !d.optJSONArray("data_list").isNullOrEmpty() ||
+                        d.optJSONObject("common_list_info")?.bool("has_more") != true
+                }
                 val items = parseCommentArray(data.optJSONArray("data_list"))
                 val info = data.optJSONObject("common_list_info")
                 val total = info?.intOrNull("total") ?: items.size
@@ -309,7 +325,7 @@ object ReviewEngineImpl : ReviewEngine {
         }
     }
 
-    private fun loadGuangyuChapter(
+    private suspend fun loadGuangyuChapter(
         parsed: ParsedReviewUrl,
         tabId: String?,
         cursor: String?,
@@ -322,12 +338,17 @@ object ReviewEngineImpl : ReviewEngine {
             ReviewTabUiModel("chapter_say", "本章说"),
             ReviewTabUiModel("author_say", "作家说"),
             ReviewTabUiModel("book_comment", "本书评论"),
-            ReviewTabUiModel("forum", "讨论圈"),
+            ReviewTabUiModel("forum", "讨论圈", listOf(
+                ReviewTabUiModel("forum", "最热"),
+                ReviewTabUiModel("forum_latest", "最新"),
+                ReviewTabUiModel("forum_author", "作者"),
+                ReviewTabUiModel("forum_recommend", "推荐"),
+            )),
         )
         val tab = tabId ?: "chapter_say"
         return when (tab) {
             "author_say" -> {
-                val data = runCatching {
+                val data = run {
                     requireData(
                         fetchJson(
                             buildUrl(
@@ -336,8 +357,8 @@ object ReviewEngineImpl : ReviewEngine {
                             )
                         )
                     )
-                }.getOrNull()
-                val topic = data?.let { d ->
+                }
+                val topic = data.let { d ->
                     d.optJSONObject("topic")
                         ?: d.takeIf { it.str("topic_id").isNotBlank() }
                         ?: d.optJSONArray("topic_list")?.optJSONObject(0)
@@ -355,6 +376,7 @@ object ReviewEngineImpl : ReviewEngine {
 
             "book_comment" -> {
                 val data = fetchDataRetry(
+                    cursor,
                     buildUrl(
                         "$base/api/fanqie/comment/book/list",
                         listOf(
@@ -382,12 +404,13 @@ object ReviewEngineImpl : ReviewEngine {
                 )
             }
 
-            "forum" -> {
+            "forum", "forum_latest", "forum_author", "forum_recommend" -> {
                 val offsets = parseOffsetCursor(cursor)
                 val params = listOf(
                     "book_id" to bookId,
                     "item_id" to itemId,
                     "count" to "10",
+                    "forum_id" to q["forum_id"].orEmpty(),
                     "book_next_offset" to offsets["book_next_offset"].orEmpty(),
                     "comment_next_offset" to offsets["comment_next_offset"].orEmpty(),
                     "post_next_offset" to offsets["post_next_offset"].orEmpty(),
@@ -395,7 +418,8 @@ object ReviewEngineImpl : ReviewEngine {
                     "topic_next_offset" to offsets["topic_next_offset"].orEmpty(),
                 )
                 val data = fetchDataRetry(
-                    buildUrl("$base/api/fanqie/comment/forum/hot", params)
+                    cursor,
+                    buildUrl("$base/api/fanqie/comment/forum/${forumFeed(tab)}", params)
                 ) { d ->
                     !d.optJSONArray("data").isNullOrEmpty() || !d.bool("has_more")
                 }
@@ -429,6 +453,7 @@ object ReviewEngineImpl : ReviewEngine {
                     add("topic_next_offset" to offsets["topic_next_offset"].orEmpty())
                 }
                 val data = fetchDataRetry(
+                    cursor,
                     buildUrl("$base/api/fanqie/comment/chapter/list", params)
                 ) { d ->
                     !d.optJSONArray("mix_data").isNullOrEmpty() || !d.bool("has_more")
@@ -450,7 +475,32 @@ object ReviewEngineImpl : ReviewEngine {
         }
     }
 
-    private fun loadGuangyuReplies(
+    // The source page currently routes its recommendation tab to the hot feed too.
+    internal fun forumFeed(tab: String) = when (tab) {
+        "forum_author" -> "author"
+        "forum_latest" -> "latest"
+        else -> "hot"
+    }
+
+    internal fun topicRepliesUrl(
+        base: String, bookId: String, tab: String, commentId: String, cursor: String?,
+    ): String {
+        val author = tab == "author_say"
+        val topic = author || commentId.startsWith("topic:")
+        val path = when {
+            author -> "author/comments"
+            topic -> "forum/topic/comments"
+            else -> "forum/recommend/comments"
+        }
+        return buildUrl("$base/api/fanqie/comment/$path", listOf(
+            "book_id" to bookId,
+            (if (topic) "topic_id" else "post_id") to commentId.removePrefix("topic:"),
+            "count" to "10",
+            "cursor" to cursor.orEmpty(),
+        ))
+    }
+
+    private suspend fun loadGuangyuReplies(
         parsed: ParsedReviewUrl,
         tabId: String?,
         commentId: String,
@@ -514,20 +564,10 @@ object ReviewEngineImpl : ReviewEngine {
         }
         val tab = tabId ?: "chapter_say"
         return when (tab) {
-            "author_say" -> ReviewReplyLoadResult()
-            "forum" -> {
-                val data = requireData(
-                    fetchJson(
-                        buildUrl(
-                            "$base/api/fanqie/comment/forum/recommend/comments",
-                            listOf(
-                                "book_id" to bookId,
-                                "post_id" to commentId,
-                                "count" to "10",
-                            ),
-                        )
-                    )
-                )
+            "author_say", "forum", "forum_latest", "forum_author", "forum_recommend" -> {
+                val data = requireData(fetchJson(
+                    topicRepliesUrl(base, bookId, tab, commentId, cursor)
+                ))
                 val replies = parseForumReplies(data)
                 val info = data.optJSONObject("common_list_info")
                 val hasMore = info?.bool("has_more") == true
@@ -821,7 +861,8 @@ object ReviewEngineImpl : ReviewEngine {
         for (i in 0 until array.length()) {
             val item = array.optJSONObject(i) ?: continue
             val parsed = when {
-                item.optJSONObject("topic") != null -> parseTopicItem(item.optJSONObject("topic")!!)
+                item.optJSONObject("topic") != null -> parseTopicItem(item.getJSONObject("topic"))
+                    ?.let { it.copy(id = "topic:" + it.id) }
                 item.optJSONObject("post_data") != null -> parsePostObject(item.optJSONObject("post_data")!!)
                 else -> parsePostObject(item)
             }
@@ -851,7 +892,7 @@ object ReviewEngineImpl : ReviewEngine {
         )
     }
 
-    private fun parseForumReplies(data: JSONObject): List<ReviewReplyUiModel> {
+    internal fun parseForumReplies(data: JSONObject): List<ReviewReplyUiModel> {
         val list = data.optJSONArray("data_list")
             ?: data.optJSONArray("reply_list")
             ?: data.optJSONArray("replies")
@@ -859,10 +900,7 @@ object ReviewEngineImpl : ReviewEngine {
         val out = ArrayList<ReviewReplyUiModel>()
         for (i in 0 until list.length()) {
             val item = list.optJSONObject(i) ?: continue
-            val cmt = item.optJSONObject("comment")
-            if (cmt != null) {
-                parseReplyObject(JSONObject().put("comment", cmt))?.let(out::add)
-            }
+            parseReplyObject(item)?.let(out::add)
             val subs = item.optJSONArray("reply_list")
             if (subs != null) {
                 out.addAll(parseReplyArray(subs))
@@ -919,7 +957,7 @@ object ReviewEngineImpl : ReviewEngine {
                         for (i in 0 until materials.length()) {
                             val m = materials.optJSONObject(i) ?: continue
                             if (m.str("type") == "text") {
-                                val d = m.opt("data")
+                                val d = m.opt("data") ?: continue
                                 val text = when (d) {
                                     is JSONObject -> d.str("content")
                                     is String -> d
@@ -941,8 +979,8 @@ object ReviewEngineImpl : ReviewEngine {
             if (!plain.isNullOrBlank()) s = plain
         }
         return s.replace("\r\n", "\n")
-            .replace(Regex("[\\t ]+"), " ")
-            .replace(Regex("\\n{3,}"), "\n\n")
+            .replace(repeatedSpaces, " ")
+            .replace(repeatedBreaks, "\n\n")
             .trim()
     }
 
@@ -1020,54 +1058,59 @@ object ReviewEngineImpl : ReviewEngine {
         return base + separator + query
     }
 
-    private fun fetchJson(url: String): JSONObject {
+    private suspend fun fetchJson(url: String): JSONObject {
         val request = Request.Builder()
             .url(url)
             .header("User-Agent", MOBILE_UA)
             .header("Accept", "application/json, text/plain, */*")
             .build()
-        client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
-            val body = response.body.string()
-            if (body.isBlank()) throw IOException("接口返回为空")
-            return try {
-                JSONObject(body)
-            } catch (e: Exception) {
-                throw IOException("接口返回格式错误", e)
-            }
+        // Cancellation must also interrupt reads after headers have arrived.
+        return suspendCancellableCoroutine { continuation ->
+            val call = client.newCall(request)
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    continuation.resumeWithException(e)
+                }
+                override fun onResponse(call: Call, response: Response) {
+                    val parsed = try {
+                        response.use {
+                            if (!it.isSuccessful) throw IOException("HTTP " + it.code)
+                            val body = it.body.string()
+                            if (body.isBlank()) throw IOException("接口返回为空")
+                            JSONObject(body)
+                        }
+                    } catch (e: Exception) {
+                        continuation.resumeWithException(
+                            if (e is IOException) e else IOException("接口返回格式错误", e)
+                        )
+                        return
+                    }
+                    continuation.resume(parsed)
+                }
+            })
         }
     }
 
-    /**
-     * 光遇列表接口偶发返回空 data（同一 URL 立刻重试即恢复，网页端也做多次
-     * 重试）；首屏空列表且 has_more 仍为真时自动补试两次。
-     */
-    private fun fetchDataRetry(
+    /** Only a contradictory first page (empty, yet has_more) warrants a retry. */
+    private suspend fun fetchDataRetry(
+        cursor: String?,
         url: String,
-        attempts: Int = 3,
         accept: (JSONObject) -> Boolean,
     ): JSONObject {
-        var last: JSONObject? = null
-        var lastError: Throwable? = null
-        for (i in 0 until attempts) {
-            try {
-                val data = requireData(fetchJson(url))
-                last = data
-                if (accept(data)) return data
-            } catch (e: Throwable) {
-                lastError = e
-            }
-            if (i < attempts - 1) Thread.sleep(300L)
-        }
-        return last ?: throw (lastError ?: IOException("接口无响应"))
+        val first = requireData(fetchJson(url))
+        if (!cursor.isNullOrBlank() || accept(first)) return first
+        delay(300L)
+        val second = requireData(fetchJson(url))
+        if (!accept(second)) throw IOException("书源暂未返回评论，请稍后重试")
+        return second
     }
 
     // JSON 读取小工具：org.json 的 optString 对 JSONObject/JSONArray 会返回
     // 其 toString，这里统一只接受标量字符串/数字，避免把嵌套对象当正文。
     private fun JSONObject.stringOrNull(key: String): String? {
         if (!has(key) || isNull(key)) return null
-        return when (val v = opt(key)) {
-            null, JSONObject.NULL -> null
+        return when (val v = opt(key) ?: return null) {
             is String -> v.trim()
             is Number, is Boolean -> v.toString()
             else -> null
@@ -1097,7 +1140,7 @@ object ReviewEngineImpl : ReviewEngine {
 
     private fun JSONObject.bool(key: String): Boolean {
         if (!has(key) || isNull(key)) return false
-        return when (val v = opt(key)) {
+        return when (val v = opt(key) ?: return false) {
             is Boolean -> v
             is Number -> v.toInt() != 0
             is String -> v.equals("true", true) || v == "1"
@@ -1129,57 +1172,73 @@ internal data class ParsedReviewUrl(
     val query: Map<String, String>,
 )
 
-internal fun parseReviewUrl(url: String): ParsedReviewUrl? {
-    val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return null
-    val host = uri.host?.lowercase().orEmpty()
-    if (host.isBlank()) return null
-    val path = uri.path.orEmpty().trimEnd('/')
-    val query = uri.queryParameterNames.associateWith { key ->
-        uri.getQueryParameter(key).orEmpty()
+private val htmlAmp = Regex("""&(?:amp|#0*38|#x0*26);""", RegexOption.IGNORE_CASE)
+
+private fun reviewLink(raw: String): String {
+    // Decode a wrapped URL only before splitting it. Encoded delimiters inside IDs are data.
+    var link = raw.trim().replace("\\/", "/").replace("\\u0026", "&", ignoreCase = true)
+    repeat(2) {
+        if (link.startsWith("https%", true) || link.startsWith("http%", true)) link = Uri.decode(link)
     }
-    if (host == "moyue.app" || host.endsWith(".moyue.app")) {
-        val kind = when (path) {
-            "/get_para_review" -> ReviewKind.PARAGRAPH
-            "/static/para_review.html" -> {
-                if (query["mode"] == "chapter" || query["tag"] == "本章说") {
-                    ReviewKind.CHAPTER
-                } else {
-                    ReviewKind.PARAGRAPH
-                }
-            }
-            "/get_review", "/get_chapter_review" -> ReviewKind.CHAPTER
-            else -> return null
-        }
-        return ParsedReviewUrl(
-            platform = ReviewPlatform.MOYUE,
-            kind = kind,
-            origin = "https://moyue.app",
-            query = query,
-        )
-    }
-    val isReviewPath = path == "/get_para_review" || path == "/get_review"
-    if (!isReviewPath) return null
-    if (query["book_id"].isNullOrBlank() || query["item_id"].isNullOrBlank()) return null
-    val scheme = uri.scheme?.takeIf { it == "https" || it == "http" } ?: "https"
-    return ParsedReviewUrl(
-        platform = ReviewPlatform.GUANGYU,
-        kind = if (path == "/get_para_review") ReviewKind.PARAGRAPH else ReviewKind.CHAPTER,
-        origin = "$scheme://$host",
-        query = query,
-    )
+    link = htmlAmp.replace(link, "&")
+    return if (link.startsWith("//")) "https:$link" else link
 }
 
-private val reviewActionUrlRegex =
-    Regex("""(?:showCmt|openReview)\(\s*(['"])(.*?)\1""")
+internal fun parseReviewUrl(url: String): ParsedReviewUrl? {
+    val uri = Uri.parse(reviewLink(url))
+    val scheme = uri.scheme?.lowercase()
+    if ((scheme != "https" && scheme != "http") || uri.userInfo != null) return null
+    val host = uri.host?.lowercase() ?: return null
+    val platform = when {
+        host == "moyue.app" || host.endsWith(".moyue.app") -> ReviewPlatform.MOYUE
+        host == "qingtian618.com" || host.endsWith(".qingtian618.com") -> ReviewPlatform.GUANGYU
+        else -> return null
+    }
+    val path = uri.path.orEmpty().trimEnd('/')
+    val query = uri.queryParameterNames.associateWith { uri.getQueryParameter(it).orEmpty() }
+    if (query["book_id"].isNullOrBlank() || query["item_id"].isNullOrBlank()) return null
+    val chapter = query["mode"].equals("chapter", true) ||
+        Uri.decode(query["tag"].orEmpty()) in listOf("本章说", "章节互动")
+    val kind = when (path) {
+        "/get_review", "/get_chapter_review" -> ReviewKind.CHAPTER
+        "/get_para_review" -> if (chapter) ReviewKind.CHAPTER else ReviewKind.PARAGRAPH
+        "/static/para_review.html" -> {
+            if (platform != ReviewPlatform.MOYUE) return null
+            if (chapter) ReviewKind.CHAPTER else ReviewKind.PARAGRAPH
+        }
+        else -> return null
+    }
+    val origin = if (platform == ReviewPlatform.MOYUE) "https://moyue.app"
+        else "$scheme://$host" + if (uri.port != -1) ":" + uri.port else ""
+    return ParsedReviewUrl(platform, kind, origin, query)
+}
 
-/**
- * 从图片点击动作 JS（光遇 `showCmt(...)` / 墨阅 `openReview(...)`）里直接取出
- * 评论页 URL，命中时无需再执行书源 JS（省掉光遇首次 ajax 下载整页 HTML 与
- * 初始化 toast）。无法识别返回 null，交回原有脚本执行路径。
- */
+// Only bypass the JS engine for a standalone call with literal arguments. Conditional,
+// computed and multi-statement scripts must run normally, including login checks.
+private val reviewAction = Regex(
+    """(?:javascript:\s*)?(?:return\s+)?(showCmt|openReview|godOpen|java\.(?:showBrowser|showReadingBrowser|startBrowserDp|startBrowser))\s*\(\s*(['"])([^\r\n'"]+)\2((?:\s*,\s*(?:'[^']*'|"[^"]*"|null)){0,3})\s*\)\s*;?"""
+)
+private val chapterTitle = Regex("""['"][^'"]*(?:本章说|章节互动)['"]\s*$""")
+
+internal fun reviewLinkWithTitle(url: String, title: String): String {
+    if (!title.endsWith("本章说") && !title.endsWith("章节互动")) return url
+    val link = reviewLink(url)
+    if (parseReviewUrl(link)?.kind != ReviewKind.PARAGRAPH) return link
+    // Keep the hint in the opaque request URL so both list and reply loads see it.
+    val uri = Uri.parse(link)
+    return uri.buildUpon().encodedQuery("mode=chapter&" + uri.encodedQuery).build().toString()
+}
+
 internal fun extractReviewActionUrl(action: String): String? {
-    val match = reviewActionUrlRegex.find(action) ?: return null
-    return match.groupValues[2].takeIf { it.isNotBlank() }
+    val match = reviewAction.matchEntire(action.trim()) ?: return null
+    val (name, _, raw, args) = match.destructured
+    var url = reviewLink(raw)
+    if (name in listOf("openReview", "godOpen") && url.startsWith('/')) {
+        url = "https://moyue.app$url"
+    }
+    return if (name != "java.showBrowser" && chapterTitle.containsMatchIn(args)) {
+        reviewLinkWithTitle(url, "本章说")
+    } else url
 }
 
 internal fun recognizeReviewUrl(url: String): ReviewRequest? {

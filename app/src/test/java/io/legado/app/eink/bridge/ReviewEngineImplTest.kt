@@ -19,6 +19,90 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [34])
 class ReviewEngineImplTest {
+    @Test fun chapterMarkersOverrideSharedParagraphPath() {
+        val base = "https://moyue.app/get_para_review?book_id=a&item_id=b"
+        for (marker in listOf("mode=chapter", "tag=本章说", "tag=%25E6%259C%25AC%25E7%25AB%25A0%25E8%25AF%25B4")) {
+            assertEquals(marker, "本章说", ReviewEngineImpl.recognize("$base&$marker")?.label)
+        }
+        assertEquals("段评", ReviewEngineImpl.recognize("$base&para=0")?.label)
+    }
+
+    @Test fun encodedChapterLinksPreserveIds() {
+        val url = "https://v7.qingtian618.com/get_review/?book_id=a%2Bb%3D&amp;item_id=c%26d&#38;source=七猫"
+        for (value in listOf(url, android.net.Uri.encode(url))) {
+            val parsed = parseReviewUrl(value)
+            assertEquals(ReviewKind.CHAPTER, parsed?.kind)
+            assertEquals("a+b=", parsed?.query?.get("book_id"))
+            assertEquals("c&d", parsed?.query?.get("item_id"))
+            assertEquals("七猫", ReviewEngineImpl.recognize(value)?.sourceTag)
+        }
+    }
+
+    @Test fun chapterActionHintSurvivesNavigation() {
+        val url = "https://moyue.app/static/para_review.html?item_id=c&book_id=b"
+        for (action in listOf(
+            "openReview ( '$url', '墨阅', '本章说' )",
+            "java.showReadingBrowser('$url','墨阅本章说')",
+            "java.startBrowser(\"$url\", \"本章说\")",
+            "godOpen('$url','本章说')",
+            "openReview('/static/para_review.html?item_id=c&book_id=b','墨阅','本章说')",
+        )) {
+            val link = extractReviewActionUrl(action)
+            assertEquals(action, "本章说", link?.let(ReviewEngineImpl::recognize)?.label)
+            assertEquals(ReviewKind.CHAPTER, parseReviewUrl(link!!)!!.kind)
+        }
+    }
+
+    @Test fun chapterImagesEnterPendingNativeRoute() {
+        val my = "http://moyue.app/static/para_review.html?mode=chapter&tag=%E6%9C%AC%E7%AB%A0%E8%AF%B4&book_id=1&item_id=1_2"
+        val gy = "https://v7.qingtian618.com/get_review?book_id=a&item_id=b&source=番茄"
+        for ((action, label) in listOf(
+            "openReview('$my','墨阅','本章说')" to "本章说",
+            "showCmt('$gy','番茄','本章说' )" to "章节互动",
+            "java.showBrowser('$gy', null)" to "章节互动",
+            "java.startBrowserDp('$gy','番茄本章说')" to "章节互动",
+        )) {
+            try {
+                assertTrue(ReviewEngineImpl.open(extractReviewActionUrl(action)!!))
+                val request = ReviewEngineImpl.pendingOpen.value!!
+                assertEquals(label, request.label)
+                assertEquals(ReviewKind.CHAPTER, parseReviewUrl(request.url)?.kind)
+            } finally {
+                ReviewEngineImpl.consumePendingOpen()
+            }
+        }
+    }
+
+    @Test fun rejectUnrelatedAndDynamicActions() {
+        val link = "https://v1.qingtian618.com/get_review?book_id=1&item_id=2"
+        assertNull(extractReviewActionUrl("notshowCmt('$link')"))
+        assertNull(extractReviewActionUrl("showCmt('$link' + variable)"))
+        assertNull(extractReviewActionUrl("if (loggedIn) showCmt('$link')"))
+        assertNull(ReviewEngineImpl.recognize("javascript://v1.qingtian618.com/get_review?book_id=1&item_id=2"))
+        assertNull(ReviewEngineImpl.recognize("https://moyue.app/get_review?book_id=1"))
+        assertNull(ReviewEngineImpl.recognize("https://other.example/get_review?book_id=1&item_id=2"))
+    }
+
+    @Test fun forumRoutesAndReplyCursors() {
+        val engine = ReviewEngineImpl
+        assertEquals("latest", engine.forumFeed("forum_latest"))
+        assertEquals("author", engine.forumFeed("forum_author"))
+        assertEquals("hot", engine.forumFeed("forum_recommend"))
+        val base = "https://example.org"
+        val post = engine.topicRepliesUrl(base, "3", "forum_latest", "45", "abc")
+        assertTrue(post.contains("/forum/recommend/comments?") && post.contains("post_id=45"))
+        assertTrue(post.contains("cursor=abc"))
+        val topic = engine.topicRepliesUrl(base, "3", "forum_author", "topic:45", null)
+        assertTrue(topic.contains("/forum/topic/comments?") && topic.contains("topic_id=45"))
+        val author = engine.topicRepliesUrl(base, "3", "author_say", "45", null)
+        assertTrue(author.contains("/author/comments?") && author.contains("topic_id=45"))
+    }
+
+    @Test fun authorCommentsAcceptDirectAndWrappedReplies() {
+        val data = org.json.JSONObject("""{"data_list":[{"text":"first"},{"comment":{"text":"second"}}]}""")
+        assertEquals(listOf("first", "second"), ReviewEngineImpl.parseForumReplies(data).map { it.content })
+    }
+
 
     @Test
     fun `识别墨阅段评与本章说链接`() {

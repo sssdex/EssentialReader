@@ -16,31 +16,28 @@ internal fun isRejectedChapterBody(text: String): Boolean =
  * 由调用方以 userEditStamp 排除。
  */
 internal fun isInvalidCachedChapterBody(text: String): Boolean {
+    // Avoid trimming or scanning a full novel chapter on every cache hit.
+    if (text.length > 384) return false
     if (isRejectedChapterBody(text)) return true
-    val trimmed = text.trim()
-    if (trimmed.isEmpty() || trimmed.length > 300) return false
-    return cachedErrorMarkers.any { trimmed.contains(it) }
+    val body = text.trim()
+    if (body.isEmpty() || body.length > 300) return false
+    // Dialogues and narration mentioning a paywall are valid text.
+    if (body.any { it in "“”「」『』" }) return false
+    if (failurePrefixes.any { body.startsWith(it) }) return true
+    if (imagePrefixes.any { body.startsWith(it) }) return true
+    val notice = body.removePrefix("提示：").removePrefix("温馨提示：")
+        .removePrefix("很抱歉，").trimStart()
+    if (notice.startsWith("请登录后") || notice.startsWith("登录后刷新")) return true
+    return limitNotice.containsMatchIn(notice) || vipNotice.containsMatchIn(notice)
 }
 
-private val cachedErrorMarkers = listOf(
-    "获取正文失败",
-    "加载正文失败",
-    "加载正文出错",
-    "章节是图片",
-    "暂时不支持显示图片",
-    "暂不支持显示图片",
-    "已有数据，暂时不支持",
-    "请先看小说章节",
-    "不支持显示图片",
-    // 书源侧访问限制/登录/VIP 提示：登录或次数重置后重下应可恢复
-    "免登录访问次数已达上限",
-    "访问次数已达上限",
-    "请登录后",
-    "登录后刷新",
-    "VIP专属内容",
-    "VIP收费章节",
-    "开通VIP后可阅读",
+private val failurePrefixes = listOf("获取正文失败", "加载正文失败", "加载正文出错")
+private val imagePrefixes = listOf(
+    "章节是图片", "本章节是图片", "该章节是图片", "已有数据，暂时不支持",
+    "暂时不支持显示图片", "暂不支持显示图片", "不支持显示图片", "请先看小说章节",
 )
+private val limitNotice = Regex("""^(?:您|你)?(?:今日|今天|当日)?(?:的)?(?:免登录)?访问次数已达上限""")
+private val vipNotice = Regex("""^(?:本章|本章节|该章节|此章节)?(?:为|是)?(?:VIP专属内容|VIP收费章节|开通VIP后可阅读)""", RegexOption.IGNORE_CASE)
 
 internal class ChapterParametersRejected :
     NoStackTraceException("书源返回参数错误，请刷新目录或换源")

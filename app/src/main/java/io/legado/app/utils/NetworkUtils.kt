@@ -164,7 +164,11 @@ object NetworkUtils {
      * 获取绝对地址
      */
     fun getAbsoluteURL(baseURL: String?, relativePath: String): String {
-        if (baseURL.isNullOrEmpty()) return relativePath.trim()
+        // Inline chapters have no hierarchical base for resolving image paths.
+        // Avoid copying their payload or throwing/logging a URL exception for every image.
+        if (baseURL.isNullOrEmpty() || baseURL.startsWith("data:", ignoreCase = true)) {
+            return relativePath.trim()
+        }
         var absoluteUrl: URL? = null
         try {
             absoluteUrl = URL(baseURL.substringBefore(","))

@@ -225,6 +225,8 @@ class ReaderChapterPagerWholeBookPageTest {
 
         assertNotSame(published, ReadBook.paginationEnvironment)
         assertTrue(ReadBook.readerPaginationGeneration > generation)
+        // Let the new estimate finish its database read before tearDown closes the fixture.
+        awaitWholeBookPageState()
     }
 
     @Test

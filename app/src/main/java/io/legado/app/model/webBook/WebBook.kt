@@ -497,6 +497,7 @@ object WebBook {
             // One attempt only. Keep all speculative metadata and progress out of the database.
             val result = requestContent(bookSource, fresh, chapter, next, needSave = false)
             currentCoroutineContext().ensureActive()
+            if (isInvalidCachedChapterBody(result.content)) return result
             val error = BookHelp.saveContent(book, bookChapter, result.content, coroutineContext[ChapterCacheTheme])
             return result.copy(cacheWriteError = error)
         }

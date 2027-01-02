@@ -5,6 +5,7 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import android.os.Build
 import io.legado.app.data.entities.Book
+import io.legado.app.feature.reader.legacy.LegacyReaderImageOptionsResolver
 import io.legado.app.data.entities.BookSource
 import io.legado.app.help.book.ChapterCacheTheme
 import io.legado.app.help.book.isLocal
@@ -246,7 +247,9 @@ internal object ReaderPageSnapshotMapper {
                             // 交互元数据原样透传（点击动作分派用，见契约
                             // ReaderImageSlot KDoc）；与几何测量无关
                             source = element.source,
-                            action = element.action.takeIf { interactiveLinks },
+                            action = if (interactiveLinks) {
+                                element.action ?: legacyReviewAction(element.source)
+                            } else null,
                             // 书内链接（外层 <a href> 包住的小图）：模块点按命中后经
                             // loadInPageNote 取注释正文（0.8.5）；非本地书与外链不下发
                             link = element.link?.takeIf { linkPassthrough && isInternalLink(it) },
@@ -556,6 +559,14 @@ internal object ReaderPageSnapshotMapper {
         if (maxBottom == Float.NEGATIVE_INFINITY) return 1f
         if (page.contentBottomPx - maxBottom < bodyLineAdvancePx.coerceAtLeast(1f)) return 1f
         return ((maxBottom - page.contentTopPx) / contentHeight).coerceIn(0f, 1f)
+    }
+
+    private fun legacyReviewAction(source: String): String? {
+        // Older 光遇 entries store js instead of click. Never enable arbitrary image scripts.
+        if (!source.contains("js", ignoreCase = true) || !source.contains("review", ignoreCase = true)) return null
+        val action = LegacyReaderImageOptionsResolver.legacyScript(source) ?: return null
+        val url = extractReviewActionUrl(action) ?: return null
+        return action.takeIf { recognizeReviewUrl(url) != null }
     }
 
     private val themeImageScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

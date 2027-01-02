@@ -640,8 +640,8 @@ internal object ReaderEngineImpl : ReaderEngine, KoinComponent {
     /**
      * 图片点击动作（段评气泡等）：复用完整模式 `clickImg` 的脚本求值路径。
      * 书源 JS 常见形态（如光遇聚合/墨阅的 `showCmt` / `openReview`）在
-     * 改版环境分支调用 `java.showBrowser(...)`，由 [SourceLoginJsExtensions]
-     * 弹出宿主 WebView 评论页；`java.startBrowser(...)` 回退同样可用。
+     * 点击时优先进入原生评论页。动态脚本交由 [SourceLoginJsExtensions]
+     * 在 showBrowser / startBrowser 取得最终地址后再次识别。
      */
     override fun dispatchImageAction(action: String, source: String) {
         if (action.isBlank()) return

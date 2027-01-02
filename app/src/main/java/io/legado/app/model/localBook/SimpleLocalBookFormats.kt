@@ -12,6 +12,10 @@ import java.nio.charset.Charset
 import java.util.zip.ZipInputStream
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
+import org.jsoup.nodes.Node
+import org.jsoup.nodes.TextNode
+import org.jsoup.select.NodeTraversor
+import org.jsoup.select.NodeVisitor
 import org.jsoup.parser.Parser
 
 /** 简单文本电子书解析结果（章标题 + 纯文本正文）。 */
@@ -110,29 +114,34 @@ internal object Fb2File : SimpleFormatCache() {
             val text = doc.text().trim()
             return if (text.isBlank()) emptyList() else listOf(SimpleEbookChapter("全文", text))
         }
+        // Traverse each section in document order. Cloning every parent used to duplicate
+        // whole subtrees, and incorrectly moved the text following a subsection before it.
         fun walk(section: Element) {
-            val clone = section.clone()
-            clone.select(sectionTag).remove()
-            val title = clone.select(titleTag).firstOrNull()?.text()?.trim().orEmpty()
-            clone.select(titleTag).remove()
-            val text = clone.select("p").map { it.text().trim() }
-                .filter { it.isNotEmpty() }
-                .joinToString("\n")
-            if (text.isNotBlank()) {
-                chapters.add(
-                    SimpleEbookChapter(
-                        title = title.ifBlank { "第 ${chapters.size + 1} 节" },
-                        body = text,
-                    )
-                )
+            val children = section.children()
+            val title = children.firstOrNull { it.tagName().equals(titleTag, true) }?.text().orEmpty()
+            val lines = mutableListOf<String>()
+            fun flush() {
+                if (lines.isEmpty()) return
+                chapters.add(SimpleEbookChapter(
+                    title.ifBlank { "第 ${chapters.size + 1} 节" }, lines.joinToString("\n")
+                ))
+                lines.clear()
             }
-            section.children()
-                .filter { it.tagName().equals(sectionTag, ignoreCase = true) }
-                .forEach { walk(it) }
+            for (child in children) {
+                when (child.tagName().lowercase()) {
+                    titleTag -> Unit
+                    sectionTag -> {
+                        flush()
+                        walk(child)
+                    }
+                    else -> child.select("p, v, subtitle, text-author").forEach { line ->
+                        line.text().trim().takeIf { it.isNotEmpty() }?.let(lines::add)
+                    }
+                }
+            }
+            flush()
         }
-        body.children()
-            .filter { it.tagName().equals(sectionTag, ignoreCase = true) }
-            .forEach { walk(it) }
+        walk(body)
         if (chapters.isEmpty()) {
             val text = body.text().trim()
             if (text.isNotBlank()) chapters.add(SimpleEbookChapter("全文", text))
@@ -173,7 +182,7 @@ internal object Fb2File : SimpleFormatCache() {
  */
 internal object HtmlFile : SimpleFormatCache() {
     private val headingTags = setOf("h1", "h2", "h3", "h4", "h5", "h6")
-    private val blockTags = setOf("p", "li", "blockquote", "pre")
+    private val blockTags = setOf("p", "li", "blockquote", "pre", "div", "article", "section", "br", "tr")
 
     override fun load(book: Book): List<SimpleEbookChapter> {
         val bytes = LocalBook.getBookInputStream(book).use { it.readBytes() }
@@ -186,48 +195,45 @@ internal object HtmlFile : SimpleFormatCache() {
         val chapters = mutableListOf<SimpleEbookChapter>()
         var currentTitle: String? = null
         val currentBody = StringBuilder()
-        for (element in body.getAllElements()) {
-            val tag = element.tagName().lowercase()
-            if (element === body) continue
-            if (tag in headingTags) {
-                val title = element.text().trim()
-                if (title.isNotBlank()) {
-                    val prevText = currentBody.toString().trim()
-                    if (prevText.isNotBlank()) {
-                        chapters.add(
-                            SimpleEbookChapter(
-                                currentTitle?.ifBlank { null } ?: "第 ${chapters.size + 1} 节",
-                                prevText,
-                            )
-                        )
+        val line = StringBuilder()
+        fun endLine() {
+            val text = line.toString().trim()
+            if (text.isNotEmpty()) {
+                if (currentBody.isNotEmpty()) currentBody.append('\n')
+                currentBody.append(text)
+            }
+            line.setLength(0)
+        }
+        fun flush() {
+            endLine()
+            if (currentBody.isEmpty()) return
+            chapters.add(SimpleEbookChapter(currentTitle ?: "第 ${chapters.size + 1} 节", currentBody.toString()))
+            currentBody.setLength(0)
+        }
+        var heading = false
+        body.select("script,style,noscript,template").remove()
+        NodeTraversor.traverse(object : NodeVisitor {
+            override fun head(node: Node, depth: Int) {
+                when (node) {
+                    is TextNode -> if (!heading) line.append(node.text())
+                    is Element -> when (node.normalName()) {
+                        in headingTags -> {
+                            flush()
+                            currentTitle = node.text().trim().ifBlank { null }
+                            heading = true
+                        }
+                        in blockTags -> endLine()
                     }
-                    currentTitle = title
-                    currentBody.setLength(0)
-                }
-            } else if (tag in blockTags) {
-                // 跳过嵌套块中重复的父级文本（如 li 内的 p）：仅取最内层块文本
-                // （children 而非 select("*")：Jsoup 的 select 可能包含自身）
-                if (element.children().any { child ->
-                        val childTag = child.tagName().lowercase()
-                        childTag in blockTags || child.select("*").any { it.tagName().lowercase() in blockTags }
-                    }
-                ) continue
-                val text = element.text().trim()
-                if (text.isNotEmpty()) {
-                    if (currentBody.isNotEmpty()) currentBody.append('\n')
-                    currentBody.append(text)
                 }
             }
-        }
-        val tail = currentBody.toString().trim()
-        if (tail.isNotBlank()) {
-            chapters.add(
-                SimpleEbookChapter(
-                    currentTitle?.ifBlank { null } ?: "第 ${chapters.size + 1} 节",
-                    tail,
-                )
-            )
-        }
+            override fun tail(node: Node, depth: Int) {
+                if (node is Element) when (node.normalName()) {
+                    in headingTags -> heading = false
+                    in blockTags -> endLine()
+                }
+            }
+        }, body)
+        flush()
         if (chapters.isEmpty()) {
             val fallback = body.text().trim()
             if (fallback.isNotBlank()) {
@@ -246,24 +252,21 @@ internal object HtmlFile : SimpleFormatCache() {
 internal object DocxFile : SimpleFormatCache() {
     private val headingStyleRegex = Regex("^(?:heading\\s*[1-6]|标题\\s*[1-6]|title)$", RegexOption.IGNORE_CASE)
 
-    override fun load(book: Book): List<SimpleEbookChapter> {
-        val bytes = LocalBook.getBookInputStream(book).use { it.readBytes() }
-        return parseBytes(bytes)
-    }
+    override fun load(book: Book): List<SimpleEbookChapter> =
+        LocalBook.getBookInputStream(book).use { parseStream(it) }
 
-    fun parseBytes(bytes: ByteArray): List<SimpleEbookChapter> {
-        var documentXml: String? = null
-        ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
+    fun parseBytes(bytes: ByteArray): List<SimpleEbookChapter> = parseStream(ByteArrayInputStream(bytes))
+
+    private fun parseStream(input: java.io.InputStream): List<SimpleEbookChapter> {
+        ZipInputStream(input.buffered()).use { zip ->
             while (true) {
                 val entry = zip.nextEntry ?: break
-                if (!entry.isDirectory && entry.name.replace('\\', '/').endsWith("word/document.xml")) {
-                    documentXml = zip.readBytes().toString(Charsets.UTF_8)
-                    break
+                if (!entry.isDirectory && entry.name.replace('\\', '/') == "word/document.xml") {
+                    return parseXml(zip.bufferedReader(Charsets.UTF_8).readText())
                 }
             }
         }
-        val xml = documentXml ?: return emptyList()
-        return parseXml(xml)
+        return emptyList()
     }
 
     fun parseXml(xml: String): List<SimpleEbookChapter> {
@@ -287,19 +290,17 @@ internal object DocxFile : SimpleFormatCache() {
             currentBody.setLength(0)
         }
         for (paragraph in paragraphs) {
-            val text = paragraph.allElements
-                .filter { it.tagName().endsWith(":t", ignoreCase = true) || it.tagName().equals("t", ignoreCase = true) }
-                .joinToString("") { it.text() }
-                .trim()
+            val elements = paragraph.allElements
+            val text = buildString {
+                for (element in elements) when (element.tagName().substringAfter(':').lowercase()) {
+                    "t" -> append(element.wholeText())
+                    "br", "cr" -> append('\n')
+                    "tab" -> append('\t')
+                }
+            }.trim()
             if (text.isEmpty()) continue
-            val style = paragraph.allElements
-                .firstOrNull {
-                    it.tagName().endsWith(":pStyle", ignoreCase = true) ||
-                        it.tagName().equals("pStyle", ignoreCase = true)
-                }
-                ?.let { el ->
-                    el.attr("w:val").ifBlank { el.attr("val") }.ifBlank { el.text() }
-                }
+            val style = elements.firstOrNull { it.tagName().substringAfter(':').equals("pStyle", true) }
+                ?.let { el -> el.attr("w:val").ifBlank { el.attr("val") }.ifBlank { el.text() } }
             if (style != null && headingStyleRegex.matches(style.trim())) {
                 flush()
                 currentTitle = text

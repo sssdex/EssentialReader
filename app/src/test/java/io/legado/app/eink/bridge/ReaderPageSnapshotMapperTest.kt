@@ -137,6 +137,20 @@ class ReaderPageSnapshotMapperTest {
         link = link,
     )
 
+    @Test
+    fun legacyChapterScriptIsClickableOnlyForRecognizedReviews() {
+        val link = "https://v7.qingtian618.com/get_review?book_id=a&item_id=b&source=番茄"
+        val js = "showCmt('$link','番茄','本章说' )"
+        val src = """https://v7.qingtian618.com/chapter_review_svg,{'type':'qtbzs',"js":"$js",'style':'FULL'}"""
+        val banner = imageElement(0f, 0f, 640f, 90f, src)
+        assertEquals(js, mapElements(banner).images.single().action)
+        assertNull(mapElements(banner, interactiveLinks = false).images.single().action)
+        val unrelated = imageElement(0f, 0f, 640f, 90f, src.replace(js, "java.toast('hello')"))
+        assertNull(mapElements(unrelated).images.single().action)
+        val explicit = imageElement(0f, 0f, 640f, 90f, src, action = "login()")
+        assertEquals("login()", mapElements(explicit).images.single().action)
+    }
+
     private fun mapElements(
         vararg elements: ReaderElement,
         sdkInt: Int = 30,

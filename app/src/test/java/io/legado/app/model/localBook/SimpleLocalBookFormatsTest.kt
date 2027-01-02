@@ -8,6 +8,26 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SimpleLocalBookFormatsTest {
+    @Test fun nestedSectionsPreserveReadingOrderAndVerse() {
+        val xml = "<FictionBook><body><section><title><p>上</p></title><p>前</p>" +
+            "<section><title>子</title><poem><stanza><v>诗</v></stanza></poem></section>" +
+            "<p>后</p></section></body></FictionBook>"
+        val rows = Fb2File.parseString(xml)
+        assertEquals(listOf("前", "诗", "后"), rows.map { it.body })
+        assertEquals(listOf("上", "子", "上"), rows.map { it.title })
+    }
+
+    @Test fun htmlKeepsOuterTextAndBreaksWithoutDuplicatingChildren() {
+        val source = "<body><h1>标题</h1><div>甲<br>乙<p>丙<b>丁</b></p>戊</div></body>"
+        assertEquals("甲\n乙\n丙丁\n戊", HtmlFile.parseString(source).single().body)
+    }
+
+    @Test fun docxPreservesRunSpacingAndLineBreaks() {
+        val source = "<w:document><w:p><w:r><w:t>one </w:t><w:t>two</w:t>" +
+            "<w:br/><w:t>三</w:t><w:tab/><w:t>四</w:t></w:r></w:p></w:document>"
+        assertEquals("one two\n三\t四", DocxFile.parseXml(source).single().body)
+    }
+
 
     @Test
     fun `fb2 splits sections into chapters and keeps title and paragraphs`() {

@@ -93,6 +93,15 @@ class SourceLoginJsExtensions(
         }
     }
 
+    // JsExtensions.startBrowser(url, title) delegates to this overload as well.
+    override fun startBrowser(url: String, title: String, html: String?) {
+        if (noTransition && io.legado.app.eink.bridge.EInkBridge.openReviewUrl(
+                io.legado.app.eink.bridge.reviewLinkWithTitle(url, title)
+            )
+        ) return
+        super.startBrowser(url, title, html)
+    }
+
     @JvmOverloads
     fun showBrowser(
         url: String,

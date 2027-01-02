@@ -1425,33 +1425,39 @@ object BookHelp {
         if (book.isLocal) return 0
         val bookDir = File(FileUtils.getPath(downloadDir, cacheFolderName, book.getFolderName()))
         if (!bookDir.isDirectory) return 0
-        val invalidIndices = HashSet<Int>()
-        bookDir.listFiles()?.forEach { chapterDir ->
-            if (!chapterDir.isDirectory || chapterDir.name == cacheImageFolderName) return@forEach
-            val index = chapterDir.name.substringBefore('-').toIntOrNull() ?: return@forEach
-            chapterDir.listFiles()?.forEach { file ->
-                if (!file.isFile || !file.name.endsWith(".nb")) return@forEach
-                if (userEditStamp(file).isFile) return@forEach
-                if (file.length() > 0L && file.length() <= MAX_INVALID_CACHE_BYTES) {
-                    val text = runCatching { file.readText() }.getOrNull()
-                    if (text != null && isInvalidCachedChapterBody(text)) {
-                        invalidIndices.add(index)
+        var deleted = 0
+        for (dir in bookDir.listFiles().orEmpty()) {
+            val index = dir.name.substringBefore('-').toIntOrNull() ?: continue
+            if (!dir.isDirectory) continue
+            for (file in dir.listFiles().orEmpty()) {
+                if (!file.name.endsWith(".nb") || file.length() !in 1L..MAX_INVALID_CACHE_BYTES) continue
+                if (!file.isFile || userEditStamp(file).isFile) continue
+                if (!runCatching { isInvalidCachedChapterBody(file.readText()) }.getOrDefault(false)) continue
+                val chapter = appDb.bookChapterDao.getChapter(book.bookUrl, index) ?: continue
+                // A stale chapter folder may share an index with a replacement chapter.
+                // Never delete the replacement, an edited file, or an unexamined legacy copy.
+                if (chapter.isVolume || file != getChapterContentFile(book, chapter)) continue
+                val removed = withChapterContentFileLock(file) {
+                    synchronized(localRubyCacheLock) {
+                        if (userEditStamp(file).isFile || file.length() !in 1L..MAX_INVALID_CACHE_BYTES ||
+                            !runCatching { isInvalidCachedChapterBody(file.readText()) }.getOrDefault(false) ||
+                            !file.delete()
+                        ) return@synchronized false
+                        rubyCacheStamp(file).delete()
+                        themeCacheStamp(file).delete()
+                        true
                     }
                 }
-            }
-        }
-        if (invalidIndices.isEmpty()) return 0
-        var deleted = 0
-        invalidIndices.forEach { index ->
-            appDb.bookChapterDao.getChapter(book.bookUrl, index)?.let { chapter ->
-                delContent(book, chapter)
-                deleted++
+                if (removed) {
+                    ContentProcessor.invalidateSemanticContent(book.bookUrl, index)
+                    deleted++
+                }
             }
         }
         return deleted
     }
 
-    private const val MAX_INVALID_CACHE_BYTES = 4096L
+    private const val MAX_INVALID_CACHE_BYTES = 384L * 3L
 
     /**
      * 删除章节内容
