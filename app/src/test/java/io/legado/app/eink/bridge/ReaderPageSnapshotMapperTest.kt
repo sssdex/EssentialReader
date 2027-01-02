@@ -151,8 +151,114 @@ class ReaderPageSnapshotMapperTest {
         assertEquals("login()", mapElements(explicit).images.single().action)
     }
 
+    private val chapterCall = "openReview('/static/para_review.html?book_id=A&amp;item_id=B&mode=chapter','墨阅','本章说')"
+    private val guangyuCall = "showCmt('https://v7.qingtian618.com/get_review?book_id=A&item_id=B','番茄','本章说')"
+    private val remoteCard = "https://v7.qingtian618.com/chapter_review_svg?book_id=A&item_id=B"
+
+    @Test
+    fun inlineCardIsDecodedOnceAndPreservesActionAndBounds() {
+        val svg = """<svg><text text-anchor="middle" font-weight="bold">本章说</text>
+            <text text-anchor="end">76条评论 〉</text><text font-weight="bold">甲 &amp; 乙</text>
+            <g><text>忽略图标文字</text></g><text text-anchor="end">69</text><text>预览甲</text>
+            <text font-weight="bold">丙</text><text text-anchor="end">0</text><text>预览乙</text></svg>"""
+        val data = java.util.Base64.getEncoder().encodeToString(svg.toByteArray())
+        val src = """data:image/svg+xml;base64,$data,{"click":"$chapterCall"}"""
+        val image = imageElement(10f, 30f, 1010f, 450f, src, chapterCall)
+        val page = readerPage(listOf(image))
+        val cards = prepareChapterReviews(listOf(page)) { error("内嵌卡片不查磁盘") }
+        val review = cards.getValue(image).card
+        assertEquals("本章说", review.label)
+        assertEquals(76, review.count)
+        assertEquals(listOf("甲 & 乙", "丙"), review.previews.map { it.author })
+        assertEquals(listOf("预览甲", "预览乙"), review.previews.map { it.content })
+        assertEquals(listOf(69, 0), review.previews.map { it.likes })
+        repeat(3) {
+            val slot = ReaderPageSnapshotMapper.mapWithSpecs(
+                page, titleSpec, contentSpec, 34, Book(), "10%",
+                imageLoader = { _, _ -> error("原生卡片不应创建位图加载器") }, reviews = cards,
+            ).images.single()
+            assertSame(review, slot.nativeReview)
+            assertEquals(chapterCall, slot.action)
+            assertEquals(src, slot.source)
+            assertEquals(listOf(10f, 30f, 1010f, 450f), listOf(slot.x0, slot.lineTop, slot.x1, slot.lineBottom))
+            assertNull(slot.loader(1000, 420))
+        }
+        assertNull(cards[image.copy()])
+    }
+
+    @Test
+    fun remoteCardUsesCachedSvgForClickAndLegacyScriptAndDropsConflictingTotal() {
+        val file = java.io.File.createTempFile("review", ".jpg")
+        try {
+            file.writeText("""<svg><text text-anchor="end" font-weight="bold">0条评论 〉</text>
+                <text font-weight="bold">甲</text><text text-anchor="end" font-weight="bold">9</text>
+                <text>第一行</text><text>第二行</text><text font-weight="bold">乙</text><text>短评</text></svg>""")
+            for (key in listOf("click", "js")) {
+                val src = """$remoteCard,{"$key":"$guangyuCall","style":"FULL"}"""
+                val action = io.legado.app.feature.reader.legacy.LegacyReaderImageOptionsResolver.resolve(src, false)?.action
+                val element = imageElement(0f, 0f, 900f, 420f, src, action)
+                var reads = 0
+                val cards = prepareChapterReviews(listOf(readerPage(listOf(element)))) {
+                    assertEquals(src, it)
+                    reads++
+                    file
+                }
+                val slot = mapElements(element, reviews = cards).images.single()
+                val card = requireNotNull(slot.nativeReview)
+                assertEquals("章节互动", card.label)
+                assertEquals(guangyuCall, slot.action)
+                assertNull(card.count)
+                assertEquals(listOf("第一行第二行", "短评"), card.previews.map { it.content })
+                assertEquals(listOf(9, null), card.previews.map { it.likes })
+                assertNull(mapElements(element, interactiveLinks = false, reviews = cards).images.single().nativeReview)
+                assertEquals(1, reads)
+            }
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun chapterPreparationIgnoresParagraphsDynamicScriptsAndUnrelatedImages() {
+        val image = imageElement(0f, 0f, 900f, 420f, remoteCard, guangyuCall)
+        val page = readerPage(listOf(
+            image.copy(inline = true), image.copy(action = "login()"),
+            image.copy(action = "if (ready) $guangyuCall"), image.copy(source = "cover.jpg"),
+            image.copy(source = remoteCard.replace("qingtian618.com", "qingtian618.com.invalid")),
+            image.copy(source = remoteCard.replace("chapter_review_svg", "chapter_review_svg_extra")),
+            image.copy(source = "data:image/svg+xml;base64,AA==", action =
+                "openReview('/get_para_review?book_id=A&item_id=B','墨阅','神评')"),
+        ))
+        assertTrue(prepareChapterReviews(listOf(page)) { error("无关图片不查磁盘") }.isEmpty())
+    }
+
+    @Test
+    fun missingAndMalformedCardsKeepNativeEntryWithoutFabricatingZero() {
+        val remote = imageElement(0f, 0f, 900f, 420f, remoteCard, guangyuCall)
+        val broken = remote.copy(source = "data:image/svg+xml;base64,A", action = chapterCall)
+        val huge = broken.copy(source = "data:image/svg+xml;base64," + "X".repeat(70000))
+        val cards = prepareChapterReviews(listOf(readerPage(listOf(remote, broken, huge)))) { null }
+        assertEquals(3, cards.size)
+        for (card in cards.values) {
+            assertNull(card.card.count)
+            assertTrue(card.card.previews.isEmpty())
+        }
+        assertNull(parseChapterReviewCard("<!DOCTYPE svg><svg/>", "本章说"))
+        assertNull(parseChapterReviewCard("<html/>", "本章说"))
+        assertEquals(0, parseChapterReviewCard("""<svg><text text-anchor="end">0 条评论</text></svg>""", "本章说")?.count)
+    }
+
+    @Test
+    fun longPreviewsStayBoundedAndKeepOnlyTheFirstThreeAuthors() {
+        val rows = (1..5).joinToString("") { """<text font-weight="bold">作者$it</text><text>${"字".repeat(700)}</text>""" }
+        val card = requireNotNull(parseChapterReviewCard("<svg>$rows</svg>", "本章说"))
+        assertEquals(listOf("作者1", "作者2", "作者3"), card.previews.map { it.author })
+        assertTrue(card.previews.all { it.content.length == 512 })
+    }
+
     private fun mapElements(
         vararg elements: ReaderElement,
+        reviews: ChapterReviews = emptyMap(),
         sdkInt: Int = 30,
         sessionBook: Book? = null,
         contentBaseline: ReaderChunkBaseline = ReaderChunkBaseline(),
@@ -160,6 +266,7 @@ class ReaderPageSnapshotMapperTest {
         highlightInvert: Boolean = false,
     ) = ReaderPageSnapshotMapper.mapWithSpecs(
         page = readerPage(elements.toList()),
+        reviews = reviews,
         titleSpec = titleSpec,
         contentSpec = contentSpec,
         sdkInt = sdkInt,
@@ -233,6 +340,21 @@ class ReaderPageSnapshotMapperTest {
         // 全行无覆盖：chunkOverrides 保持缺省空列表（兼容旧快照形态）
         val plain = mapElements(styledTextElement(0f, "常", bodyStyle))
         assertTrue(plain.lines.single().chunkOverrides.isEmpty())
+    }
+
+    @Test
+    fun `同行中间首次覆盖保留两侧空槽和逐字位置`() {
+        val items = List(64) { i ->
+            val style = if (i == 27) bodyStyle.copy(fontSizePx = 48f) else bodyStyle
+            styledTextElement(i * 10f, "字", style, chapterPosition = 1000 + i)
+        }
+        val line = mapElements(*items.toTypedArray()).lines.single()
+        assertEquals(64, line.chunkOverrides.size)
+        assertEquals(listOf(27), line.chunkOverrides.indices.filter { line.chunkOverrides[it] != null })
+        assertArrayEquals(IntArray(64) { 1000 + it }, line.chapterPositions)
+        assertArrayEquals(FloatArray(64) { it * 10f }, line.x, 0f)
+        assertTrue(line.decorations.isEmpty())
+        assertTrue(line.links.isEmpty())
     }
 
     @Test

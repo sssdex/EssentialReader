@@ -14,6 +14,7 @@ import io.legado.app.feature.reader.legacy.LegacyReaderPageDecorationFactory
 import io.legado.app.feature.reader.legacy.LegacyReaderPaginationStyleFactory
 import io.legado.app.feature.reader.legacy.paginateLegacyReaderChapterSafely
 import io.legado.app.feature.reader.platform.ReaderAndroidPaginationStyle
+import io.legado.app.help.book.BookHelp
 import io.legado.app.help.config.ReadBookConfig
 import io.legado.app.model.ReadBook
 import io.legado.app.model.reader.ReaderChapterInput
@@ -273,6 +274,9 @@ internal class ReaderChapterPager(
         return LocatedPage(entry, index, page, book)
     }
 
+    /** 页眉刷新仅读标题，不重复生成整页文字、装饰与图片槽位。 */
+    fun currentPageTitle(): String = locateCurrentPage()?.page?.chapterTitle.orEmpty()
+
     /** 当前阅读位置所在页映射为快照；未分页或无阅读位置返回 null。 */
     fun currentPageSnapshot(): ReaderPageSnapshot? {
         val located = locateCurrentPage() ?: return null
@@ -285,6 +289,7 @@ internal class ReaderChapterPager(
             ?: false
         return ReaderPageSnapshotMapper.map(
             page = located.page,
+            reviews = located.entry.reviews,
             paginationStyle = located.entry.style,
             sessionBook = located.book,
             readProgress = ReaderPageSnapshotMapper.readProgress(
@@ -374,13 +379,16 @@ internal class ReaderChapterPager(
                     highlightRules = highlightRules,
                 )
             }
+            val reviews = if (result is LegacyReaderChapterPaginationResult.Success) {
+                prepareChapterReviews(result.pages) { BookHelp.getImage(input.book, it) }
+            } else emptyMap()
             withContext(Dispatchers.Main) {
                 inFlightKey = null
                 when (result) {
                     is LegacyReaderChapterPaginationResult.Success -> {
                         // 分页期间可能已换书：旧章节产物不得落进新会话
                         if (ReadBook.book?.bookUrl != input.book.bookUrl) return@withContext
-                        commit(input, style, result.pages, key, generation, notify = true)
+                        commit(input, style, result.pages, reviews, key, generation, notify = true)
                         scheduleAdjacentPagination(style, highlightRules)
                     }
 
@@ -437,11 +445,12 @@ internal class ReaderChapterPager(
                     )
                 }
                 if (result !is LegacyReaderChapterPaginationResult.Success) continue
+                val reviews = prepareChapterReviews(result.pages) { BookHelp.getImage(input.book, it) }
                 // 预排期间可能已换书：旧章节产物不得落进新会话
                 if (ReadBook.book?.bookUrl != bookUrl) return@launch
                 withContext(Dispatchers.Main) {
                     if (ReadBook.book?.bookUrl == bookUrl) {
-                        commit(input, style, result.pages, key, generation, notify = false)
+                        commit(input, style, result.pages, reviews, key, generation, notify = false)
                     }
                 }
             }
@@ -453,6 +462,7 @@ internal class ReaderChapterPager(
         input: ReaderChapterInput,
         style: ReaderAndroidPaginationStyle,
         pages: List<ReaderPage>,
+        reviews: ChapterReviews,
         key: String,
         generation: Long,
         notify: Boolean,
@@ -469,6 +479,7 @@ internal class ReaderChapterPager(
                 ChapterPages(
                     key = key,
                     pages = pages,
+                    reviews = reviews,
                     pageStarts = pages.map(ReaderPageNavigator::pageStart),
                     contentEnd = ReaderPageNavigator.pageContext(pages, pages.lastIndex)?.endPosition,
                     style = style,
@@ -544,6 +555,7 @@ internal class ReaderChapterPager(
     private class ChapterPages(
         val key: String,
         val pages: List<ReaderPage>,
+        val reviews: ChapterReviews,
         val pageStarts: List<Int>,
         val contentEnd: Int?,
         val style: ReaderAndroidPaginationStyle,

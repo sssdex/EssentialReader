@@ -92,6 +92,7 @@ internal object ReaderPageSnapshotMapper {
         readProgress: String,
         bookmarkBadge: Boolean = false,
         highlightInvert: Boolean = false,
+        reviews: ChapterReviews = emptyMap(),
     ): ReaderPageSnapshot =
         mapWithSpecs(
             page = page,
@@ -121,6 +122,7 @@ internal object ReaderPageSnapshotMapper {
             imageLoader = ::defaultImageLoader,
             interactiveLinks = true,
             highlightInvert = highlightInvert,
+            reviews = reviews,
         )
 
     /** 纯函数核心（单测直接喂规格与 SDK 版本）。 */
@@ -141,6 +143,7 @@ internal object ReaderPageSnapshotMapper {
         interactiveLinks: Boolean = true,
         /** 高亮反色：true 时高亮带按反色灰度映射并标记 run 由画布反白字绘制。 */
         highlightInvert: Boolean = false,
+        reviews: ChapterReviews = emptyMap(),
     ): ReaderPageSnapshot {
         val staged = ArrayList<LineBuffer>()
         val images = ArrayList<ReaderImageSlot>()
@@ -199,23 +202,8 @@ internal object ReaderPageSnapshotMapper {
                         line.bottom = element.bounds.bottom
                     }
                     val spec = if (element.emphasized) titleSpec else contentSpec
-                    // API 35+ drawText 会将 letterSpacing 应用在两侧，View 版同样补偿半格
-                    val halfSpacing =
-                        if (sdkInt >= 35) spec.letterSpacing * spec.textSizePx * 0.5f else 0f
-                    line.chunks.add(element.value)
-                    line.xs.add(element.bounds.left + halfSpacing)
-                    line.chapterPositions.add(element.chapterPosition)
-                    line.underlineModes.add(element.style.underline?.mode ?: 0)
-                    line.highlights.add(element.style.backgroundArgb != null)
-                    line.highlightGrays.add(
-                        element.style.backgroundArgb?.toEInkGrayArgb(invert = highlightInvert)
-                    )
-                    line.underlineGrays.add(element.style.underline?.colorArgb?.toEInkGrayArgb())
-                    line.markingIds.add(element.markingId.orEmpty())
-                    line.links.add(element.link?.takeIf { linkPassthrough && isInternalLink(it) }.orEmpty())
-                    // 下划线几何透传给模块（宿主样式即唯一真源，见 ReaderUnderlineGeometry）
-                    line.underlines.add(element.style.underline?.toGeometry())
-                    line.chunkOverrideCandidates.add(
+                    line.append(
+                        element, linkPassthrough,
                         element.chunkOverride(
                             spec = spec,
                             baseline = if (element.emphasized) titleBaseline else contentBaseline,
@@ -231,6 +219,10 @@ internal object ReaderPageSnapshotMapper {
                     // 独立图片块：其前的文本块已收尾（pageText 里段末 \n 先于 \uFFFC）
                     trailingBlockElement = true
                     val book = sessionBook
+                    val review = if (interactiveLinks) reviews[element] else null
+                    val action = if (interactiveLinks) {
+                        element.action ?: review?.action ?: legacyReviewAction(element.source)
+                    } else null
                     images.add(
                         ReaderImageSlot(
                             x0 = element.bounds.left,
@@ -239,7 +231,7 @@ internal object ReaderPageSnapshotMapper {
                             lineBottom = element.bounds.bottom,
                             lineHeight = element.bounds.height,
                             fullLine = true,
-                            loader = if (book != null) {
+                            loader = if (book != null && review == null) {
                                 imageLoader(book, element.source)
                             } else {
                                 { _, _ -> null }
@@ -247,9 +239,8 @@ internal object ReaderPageSnapshotMapper {
                             // 交互元数据原样透传（点击动作分派用，见契约
                             // ReaderImageSlot KDoc）；与几何测量无关
                             source = element.source,
-                            action = if (interactiveLinks) {
-                                element.action ?: legacyReviewAction(element.source)
-                            } else null,
+                            action = action,
+                            nativeReview = review?.card,
                             // 书内链接（外层 <a href> 包住的小图）：模块点按命中后经
                             // loadInPageNote 取注释正文（0.8.5）；非本地书与外链不下发
                             link = element.link?.takeIf { linkPassthrough && isInternalLink(it) },
@@ -316,12 +307,16 @@ internal object ReaderPageSnapshotMapper {
         staged.lastOrNull()?.let {
             it.breaksAfter = pendingBlankLines + if (pendingBlankLines > 0 || trailingBlockElement) 1 else 0
         }
+        // API 35 起 drawText 在两侧各加半格字距，整页只需计算标题与正文两种补偿。
+        fun offset(spec: ReaderPaintSpec) = if (sdkInt >= 35) spec.letterSpacing * spec.textSizePx * .5f else 0f
+        val titleOffset = offset(titleSpec)
+        val bodyOffset = offset(contentSpec)
         return ReaderPageSnapshot(
             title = page.chapterTitle,
             readProgress = readProgress,
             titleSpec = titleSpec,
             contentSpec = contentSpec,
-            lines = staged.map { it.toLine() },
+            lines = staged.map { it.toLine(titleOffset, bodyOffset) },
             images = images,
             ruleLines = ruleLines,
             markers = markers,
@@ -364,24 +359,28 @@ internal object ReaderPageSnapshotMapper {
 
     /** 行内累积中的文本段；flush 落盘到暂存区，边界确定后经 [toLine] 物化。 */
     private class LineBuffer {
-        val chunks = ArrayList<String>()
-        val xs = ArrayList<Float>()
-        val chapterPositions = ArrayList<Int>()
-        // 与 chunks 平行的逐段装饰签名（underline.mode；backgroundArgb 是否非空；
-        // 两者的灰度色；markingId 归一后的标记身份——null 表示非用户标记来源，归一为空串）
-        val underlineModes = ArrayList<Int>()
-        val highlights = ArrayList<Boolean>()
-        val highlightGrays = ArrayList<Int?>()
-        val underlineGrays = ArrayList<Int?>()
-        /** 本行高亮 run 是否按反色绘制（统一由映射选项决定）。 */
+        // 暂存原排版簇引用，避免为每个字装箱坐标、位置及多组装饰属性。
+        private val elements = ArrayList<ReaderElement.Text>()
+        private var hasDecorations = false
+        private var hasLinks = false
+        private var overrides: ArrayList<ReaderChunkPaintOverride?>? = null
         var invertHighlight = false
-        val markingIds = ArrayList<String>()
-        // 与 chunks 平行的宿主下划线几何（ReaderUnderline → 契约 ReaderUnderlineGeometry）
-        val underlines = ArrayList<ReaderUnderlineGeometry?>()
-        // 与 chunks 平行的逐段画笔覆盖（null = 沿用行规格；页内已按签名共享实例）
-        val chunkOverrideCandidates = ArrayList<ReaderChunkPaintOverride?>()
-        // 与 chunks 平行的逐段书内链接（null/空 = 无链接；flush 时折成 ReaderLinkRun）
-        val links = ArrayList<String>()
+
+        fun append(element: ReaderElement.Text, linkPassthrough: Boolean, paint: ReaderChunkPaintOverride?) {
+            if (element.style.backgroundArgb != null || (element.style.underline?.mode ?: 0) != 0) {
+                hasDecorations = true
+            }
+            if (linkPassthrough && !element.link.isNullOrEmpty()) hasLinks = true
+            if (paint != null && overrides == null) {
+                // 首次出现覆盖时才为前面的普通文字补齐空槽。
+                overrides = ArrayList<ReaderChunkPaintOverride?>(elements.size + 1).apply {
+                    repeat(elements.size) { add(null) }
+                }
+            }
+            overrides?.add(paint)
+            elements.add(element)
+        }
+
         var top = 0f
         var bottom = 0f
         var baseY = 0f
@@ -411,14 +410,15 @@ internal object ReaderPageSnapshotMapper {
             var runMarkingId = ""
             var runUnderline: ReaderUnderlineGeometry? = null
             var offset = 0
-            for (i in chunks.indices) {
-                val mode = underlineModes[i]
-                val highlight = highlights[i]
+            for (element in elements) {
+                val underlineStyle = element.style.underline
+                val mode = underlineStyle?.mode ?: 0
+                val highlight = element.style.backgroundArgb != null
                 val highlightInverted = invertHighlight && highlight
-                val highlightGray = highlightGrays[i]
-                val underlineGray = underlineGrays[i]
-                val markingId = markingIds[i]
-                val underline = underlines[i]
+                val highlightGray = element.style.backgroundArgb?.toEInkGrayArgb(invert = invertHighlight)
+                val underlineGray = underlineStyle?.colorArgb?.toEInkGrayArgb()
+                val markingId = element.markingId.orEmpty()
+                val underline = underlineStyle?.toGeometry()
                 val same = runStart >= 0 && mode == runMode && highlight == runHighlight &&
                     highlightInverted == runHighlightInverted &&
                     highlightGray == runHighlightGray && underlineGray == runUnderlineGray &&
@@ -444,7 +444,7 @@ internal object ReaderPageSnapshotMapper {
                     runMarkingId = markingId
                     runUnderline = underline
                 }
-                offset += chunks[i].length
+                offset += element.value.length
             }
             if (runStart >= 0 && (runMode != 0 || runHighlight)) {
                 runs.add(
@@ -465,8 +465,8 @@ internal object ReaderPageSnapshotMapper {
             var runStart = -1
             var runLink = ""
             var offset = 0
-            for (i in chunks.indices) {
-                val link = links[i]
+            for (element in elements) {
+                val link = element.link?.takeIf { isInternalLink(it) }.orEmpty()
                 if (runStart >= 0 && link != runLink) {
                     if (runLink.isNotEmpty()) runs += ReaderLinkRun(runStart, offset, runLink)
                     runStart = -1
@@ -475,35 +475,34 @@ internal object ReaderPageSnapshotMapper {
                     runStart = offset
                     runLink = link
                 }
-                offset += chunks[i].length
+                offset += element.value.length
             }
             if (runStart >= 0 && runLink.isNotEmpty()) runs += ReaderLinkRun(runStart, offset, runLink)
             return runs
         }
 
         fun flushInto(lines: MutableList<LineBuffer>) {
-            if (chunks.isEmpty()) return
-            decorations = buildDecorations()
-            linkRuns = buildLinks()
+            if (elements.isEmpty()) return
+            if (hasDecorations) decorations = buildDecorations()
+            if (hasLinks) linkRuns = buildLinks()
             lines.add(this)
         }
 
         /** 边界回填完成后物化为契约行（paragraphBreaksAfter 见映射主循环）。 */
-        fun toLine(): ReaderPageLine = ReaderPageLine(
+        fun toLine(titleOffset: Float, bodyOffset: Float): ReaderPageLine = ReaderPageLine(
             baseY = baseY,
             isTitle = isTitle,
-            chunks = chunks,
-            x = xs.toFloatArray(),
-            chapterPositions = chapterPositions.toIntArray(),
+            chunks = List(elements.size) { elements[it].value },
+            x = FloatArray(elements.size) {
+                val element = elements[it]
+                element.bounds.left + if (element.emphasized) titleOffset else bodyOffset
+            },
+            chapterPositions = IntArray(elements.size) { elements[it].chapterPosition },
             top = top,
             bottom = bottom,
             paragraphBreaksAfter = breaksAfter,
             decorations = decorations,
-            chunkOverrides = if (chunkOverrideCandidates.all { it == null }) {
-                emptyList()
-            } else {
-                chunkOverrideCandidates
-            },
+            chunkOverrides = overrides ?: emptyList(),
             links = linkRuns,
         )
     }

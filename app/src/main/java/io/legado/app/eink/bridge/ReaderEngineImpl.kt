@@ -858,7 +858,7 @@ internal object ReaderEngineImpl : ReaderEngine, KoinComponent {
         // 文本按完整模式同一规则取值（页数未知给 `-`、进度按章计）
         val context = ReaderTipSlotResolver.buildContext(
             bookName = ReadBook.book?.name.orEmpty(),
-            chapterTitle = chapterPager.currentPageSnapshot()?.title.orEmpty(),
+            chapterTitle = chapterPager.currentPageTitle(),
             chapterIndex = ReadBook.durChapterIndex,
             pageIndex = ReadBook.durPageIndex,
             chapterPageCount = chapterPager.currentChapterPageSize,
