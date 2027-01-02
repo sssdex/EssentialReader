@@ -1,5 +1,6 @@
 package io.legado.app.eink.feature.reader.selection
 
+import io.legado.app.eink.contract.ReaderChapterReviewCard
 import io.legado.app.eink.contract.ReaderDecorationRun
 import io.legado.app.eink.contract.ReaderImageSlot
 import io.legado.app.eink.contract.ReaderPageLine
@@ -236,6 +237,21 @@ class ReaderSelectionInteractionPolicyTest {
         // 无待确认提交 / 无页：清态（常规页变语义）
         assertNull(pendingPreviewAfterPageVersion(decorated, committed = null))
         assertNull(pendingPreviewAfterPageVersion(page = null, committed = committed))
+    }
+
+    @Test
+    fun `页顶章末评论数优先于书签扩展热区且不影响普通图片`() {
+        val card = ReaderImageSlot(
+            38f, 1226f, 54f, 553f, 499f, true, { _, _ -> null },
+            action = "openReview()", nativeReview = ReaderChapterReviewCard("本章说", 76),
+        )
+        val page = snapshot(images = listOf(card))
+        assertEquals(card, imageActionSlotAt(page, 1136f, 103f, bookmarkHit = true))
+        assertNull(imageActionSlotAt(page, 1240f, 31f, bookmarkHit = true))
+        val bubble = imageSlot(1110f, 1160f, 90f, 140f, action = "showCmt()")
+        val ordinary = snapshot(images = listOf(bubble))
+        assertNull(imageActionSlotAt(ordinary, 1136f, 103f, bookmarkHit = true))
+        assertEquals(bubble, imageActionSlotAt(ordinary, 1136f, 103f, bookmarkHit = false))
     }
 
     @Test

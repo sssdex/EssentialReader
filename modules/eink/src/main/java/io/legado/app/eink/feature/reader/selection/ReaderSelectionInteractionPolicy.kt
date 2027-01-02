@@ -70,8 +70,10 @@ fun imageActionSlotAt(
     page: ReaderPageSnapshot,
     x: Float,
     y: Float,
+    bookmarkHit: Boolean = false,
 ): ReaderImageSlot? = page.images.firstOrNull { slot ->
-    slot.action != null &&
+    // 章末卡片有时位于页顶，右侧评论数与书签扩展热区重叠。其他图片保留书签优先。
+    (!bookmarkHit || slot.nativeReview != null) && !slot.action.isNullOrEmpty() &&
         x >= slot.x0 && x <= slot.x1 &&
         y >= slot.lineTop && y <= slot.lineBottom
 }

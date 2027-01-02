@@ -1749,21 +1749,23 @@ internal fun ReaderScreen(
                                 }
                                 ReaderTapDispatch.ZONE_OR_MARKING_HIT -> Unit
                             }
-                            // 右上角折角书签热区：有书签时点按移除、无书签时点按添加，
-                            // 优先于点击分区与正文标记/图片命中（折角绘制在它们之上）。
-                            // 仅阅读态生效：操作条/选区/浮条展开时前面的分支已先行返回。
-                            if (
-                                currentPageBookmarkEnabled &&
-                                currentError == null &&
-                                currentPage != null &&
-                                currentBookmarkFold.hit(
+                            val page = currentPage
+                            val bookmarkHit = currentPageBookmarkEnabled && currentError == null &&
+                                page != null && currentBookmarkFold.hit(
                                     x = offset.x,
                                     y = offset.y,
                                     viewportWidthPx = size.width,
                                     viewportHeightPx = size.height,
                                     density = densityFactor,
                                 )
-                            ) {
+                            // 原生章末整块可点，含页顶「查看全部」。普通气泡仍让位于书签。
+                            if (page != null) {
+                                imageActionSlotAt(page, offset.x, offset.y, bookmarkHit)?.let { slot ->
+                                    onImageAction(slot.action.orEmpty(), slot.source)
+                                    return@detectTapGestures
+                                }
+                            }
+                            if (bookmarkHit) {
                                 currentOnTogglePageBookmark()
                                 return@detectTapGestures
                             }
@@ -1788,18 +1790,7 @@ internal fun ReaderScreen(
                             // 非空——空串为宿主高亮规则等非用户标记来源，视为
                             // 未命中）→ 上抛查详情分浮条/浮窗；未命中或降级
                             // 宿主（选择交互整体不启用）→ 原分区行为。
-                            // 可交互图片（段评气泡，带动作脚本）优先于标记与
-                            // 分区命中——行内小图矩形嵌在视觉行内，文本命中
-                            // 会把气泡点按误读成相邻文字（见 imageActionSlotAt）
-                            val page = currentPage
                             if (page != null) {
-                                imageActionSlotAt(page, offset.x, offset.y)?.let { slot ->
-                                    val action = slot.action
-                                    if (!action.isNullOrEmpty()) {
-                                        onImageAction(action, slot.source)
-                                        return@detectTapGestures
-                                    }
-                                }
                                 // 带书内链接的图片（注释小图等，0.8.5）：同可交互图片，
                                 // 行内小图矩形嵌在视觉行内，文本命中会把它误读成相邻
                                 // 文字，故先于标记与文本链接判定。锚点 = 槽位矩形，
