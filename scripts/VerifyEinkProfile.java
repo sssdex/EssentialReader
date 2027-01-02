@@ -44,10 +44,19 @@ class VerifyEinkProfile {
                     for (var part : actual.getProfileData().entrySet()) {
                         if (part.getKey().getDexChecksum() != dex.getKey().getDexChecksum()) continue;
                         for (int id : wanted.getMethods().keySet()) {
-                            if (part.getValue().getMethods().containsKey(id)) included++;
+                            if (part.getValue().getMethods().containsKey(id)) {
+                                included++;
+                            } else {
+                                var method = dex.getKey().getMethodPool$profgen().get(id);
+                                System.err.println("Missing " + method.print(new StringBuilder()));
+                            }
                         }
                         for (int id : wanted.getTypeIndexes()) {
-                            if (part.getValue().getTypeIndexes().contains(id)) includedTypes++;
+                            if (part.getValue().getTypeIndexes().contains(id)) {
+                                includedTypes++;
+                            } else {
+                                System.err.println("Missing " + dex.getKey().getTypePool$profgen().get(id));
+                            }
                         }
                         break;
                     }

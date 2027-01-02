@@ -1,5 +1,7 @@
 Lio/legado/app/eink/EInkMainActivity;
 HSPLio/legado/app/eink/EInkMainActivity;->**(**)**
+Lio/legado/app/eink/contract/EInkHostActivity;
+HSPLio/legado/app/eink/contract/EInkHostActivity;->**(**)**
 Lio/legado/app/eink/app/EInkAppKt;
 HSPLio/legado/app/eink/app/EInkAppKt;->**(**)**
 Lio/legado/app/eink/bridge/EInkBridge;
