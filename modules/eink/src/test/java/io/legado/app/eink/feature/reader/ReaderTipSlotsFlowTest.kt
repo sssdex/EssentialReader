@@ -203,7 +203,10 @@ class ReaderTipSlotsFlowTest {
         override val pageTouchSlop: Int get() = 0
         override fun headerFooterVisibility(): ReaderHeaderFooterVisibility =
             ReaderHeaderFooterVisibility(headerVisible = true, footerVisible = true)
-        override fun formatTimeNow(): String = "10:00"
+        override fun formatTimeNow(): String {
+            check(tipSlots == null) { "宿主已经下发时间槽位，不应再读取回落时钟" }
+            return "10:00"
+        }
         override fun headerFooterTipSlots(): ReaderTipSlots? = tipSlots
     }
 }

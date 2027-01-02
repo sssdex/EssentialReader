@@ -1,5 +1,8 @@
 package io.legado.app.eink.feature.reader.screensaver
 
+import io.legado.app.eink.contract.ReaderChapterReviewCard
+import io.legado.app.eink.contract.ReaderChapterReviewPreview
+import io.legado.app.eink.contract.ReaderImageSlot
 import io.legado.app.eink.contract.ReaderPageLine
 import io.legado.app.eink.contract.ReaderPageSnapshot
 import io.legado.app.eink.contract.ReaderPaintSpec
@@ -21,6 +24,22 @@ class ReaderScreensaverFingerprintTest {
         illustrationValue = "overlay2.png",
         activeLockScreenTypeValue = IREADER_LOCK_SCREEN_TYPE_READING_PROGRESS,
     )
+
+    @Test
+    fun chapterCardsUseThePreviewEvenWhenTheRemoteAddressStaysTheSame() {
+        fun key(source: String = "card", text: String = "原文", likes: Int? = null, count: Int? = null): String {
+            val row = ReaderChapterReviewPreview("甲", text, likes)
+            val slot = ReaderImageSlot(
+                0f, 1000f, 0f, 450f, 450f, true, { _, _ -> error("无需加载图片") },
+                source = source, nativeReview = ReaderChapterReviewCard("章节互动", count, listOf(row)),
+            )
+            return fingerprint(request("page", images = listOf(slot)), settings)
+        }
+        assertEquals(key(), key(source = "card?changed"))
+        assertNotEquals(key(), key(text = "新预览"))
+        assertNotEquals(key(), key(likes = 0))
+        assertNotEquals(key(), key(count = 2))
+    }
 
     @Test
     fun foldLayoutOnlyMattersForBookmarkedPages() {
@@ -221,6 +240,7 @@ class ReaderScreensaverFingerprintTest {
         text: String,
         ruleLines: List<ReaderRuleLine> = emptyList(),
         bookmarked: Boolean = false,
+        images: List<ReaderImageSlot> = emptyList(),
     ): ReaderScreensaverRequest {
         val spec = ReaderPaintSpec(
             textSizePx = 40f,
@@ -244,7 +264,7 @@ class ReaderScreensaverFingerprintTest {
                     bottom = 100f,
                 ),
             ),
-            images = emptyList(),
+            images = images,
             ruleLines = ruleLines,
             bookmarkBadge = bookmarked,
         )

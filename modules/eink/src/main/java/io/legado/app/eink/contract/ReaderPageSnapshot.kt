@@ -160,6 +160,20 @@ class ReaderPageLine(
     val links: List<ReaderLinkRun> = emptyList(),
 )
 
+/** 章末评论卡片的原生黑白渲染参数。点击仍沿用图片槽位的 action 路由。 */
+class ReaderChapterReviewCard(
+    val label: String,
+    /** 缺失或与预览冲突时保持未知，不能用预览条数代替总数。 */
+    val count: Int? = null,
+    val previews: List<ReaderChapterReviewPreview> = emptyList(),
+)
+
+class ReaderChapterReviewPreview(
+    val author: String,
+    val content: String,
+    val likes: Int?,
+)
+
 /**
  * 图片槽位：页内一张图占用的行盒区域。
  *
@@ -172,6 +186,9 @@ class ReaderPageLine(
  * click 脚本」的用法。点按命中带 [action] 的槽位时，模块经
  * [ReaderEngine.dispatchImageAction] 上抛宿主执行（脚本求值与弹层
  * 都是宿主能力）；无 [action] 的图片不参与点按命中。
+ *
+ * [nativeReview] 只用于章末评论卡片。它保留 action 以便打开完整原生
+ * 评论页，同时跳过远程 SVG 位图，直接绘制墨水屏卡片。
  */
 class ReaderImageSlot(
     /** 行盒左边界（px）。 */
@@ -209,10 +226,12 @@ class ReaderImageSlot(
 
     /**
      * 图片携带的书内链接（宿主排版元素 link 透传；null/空 = 无链接语义，
-     * 槽位不参与链接点按命中）。典型用法是外层 `<a href>` 包住的小图
+     * 槽位不参与链接点按命中）。典型用法是外层 <a href> 包住的小图
      * （注释图标）。
      */
     val link: String? = null,
+
+    val nativeReview: ReaderChapterReviewCard? = null,
 )
 
 /**

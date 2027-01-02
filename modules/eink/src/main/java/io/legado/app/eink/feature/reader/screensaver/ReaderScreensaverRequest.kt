@@ -182,8 +182,22 @@ internal object ReaderScreensaverFingerprint {
             digest.float(image.lineBottom)
             digest.float(image.lineHeight)
             digest.int(if (image.fullLine) 1 else 0)
-            digest.text(image.source)
-            digest.text(image.action ?: "")
+            val card = image.nativeReview
+            if (card == null) {
+                digest.text(image.source)
+                digest.text(image.action ?: "")
+            } else {
+                // 同地址的缓存可更新，反之链接参数变化也未必改变画面。按预览内容去重。
+                digest.int(-1) // 与普通图片的非负地址长度区分
+                digest.text(card.label)
+                digest.int(card.count ?: -1)
+                digest.int(card.previews.size)
+                for (row in card.previews) {
+                    digest.text(row.author)
+                    digest.text(row.content)
+                    digest.int(row.likes ?: -1)
+                }
+            }
         }
         // 页级横线（整页文字下划线/分隔线）参与指纹：开关下划线或线几何
         // 变化时屏保须重绘，不能沿用旧壁纸

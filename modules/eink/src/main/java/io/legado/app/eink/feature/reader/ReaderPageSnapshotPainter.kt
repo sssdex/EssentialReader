@@ -141,6 +141,7 @@ internal class ReaderPageSnapshotPainter {
     private val highlightPaint = Paint()
     private val invertedTextPaint = Paint()
     private val imagePaint = Paint()
+    private val chapterCards = ChapterReviewCardPainter()
     private val linePaint = Paint().apply { isAntiAlias = true }
     private val foldPath = Path()
     private val foldPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeJoin = Paint.Join.ROUND }
@@ -214,6 +215,7 @@ internal class ReaderPageSnapshotPainter {
         // Highlight bands stay below glyphs. 荧光（mode 7）是行盒下半的
         // 高亮带，与背景高亮同画在字形之下；色取 run 灰度，缺省主题高亮色。
         for (line in snapshot.lines) {
+            if (line.decorations.isEmpty()) continue
             val measure = measureChunk(line)
             for (run in line.decorations) {
                 val visual = underlineVisualOf(run.underlineMode)
@@ -240,10 +242,10 @@ internal class ReaderPageSnapshotPainter {
 
         // 高亮反色：反色块上的字形用背景色重画（裁剪到 run 区间，跨 chunk 也成立）
         for (line in snapshot.lines) {
-            val invertedRuns = line.decorations.filter { it.highlight && it.highlightInverted }
-            if (invertedRuns.isEmpty()) continue
+            if (line.decorations.none { it.highlight && it.highlightInverted }) continue
             val measure = measureChunk(line)
-            for (run in invertedRuns) {
+            for (run in line.decorations) {
+                if (!run.highlight || !run.highlightInverted) continue
                 val span = decorationSpanX(line, run, measure) ?: continue
                 canvas.save()
                 canvas.clipRect(span.first, line.top, span.second, line.bottom)
@@ -289,13 +291,18 @@ internal class ReaderPageSnapshotPainter {
 
         imagePaint.isAntiAlias = style.imageAntiAlias
         for (slot in snapshot.images) {
-            drawImageSlot(canvas, slot, imagePaint)
+            if (slot.nativeReview != null) {
+                chapterCards.draw(canvas, slot, style, snapshot.contentSpec.textSizePx)
+            } else {
+                drawImageSlot(canvas, slot, imagePaint)
+            }
         }
 
         // 下划线画在字形之上（删除线必须压过字形；其余线在行盒下沿之下，
         // 与字形无重叠，先后仅影响同色叠加，保持既有顺序）。荧光带已在
         // 字形之下处理，这里跳过。
         for (line in snapshot.lines) {
+            if (line.decorations.isEmpty()) continue
             val measure = measureChunk(line)
             for (run in line.decorations) {
                 if (run.underlineMode == 0) continue
@@ -377,6 +384,7 @@ internal class ReaderPageSnapshotPainter {
         // 唯一的可点提示（完整模式链接文本同样带下划线）。画在标记装饰之后：
         // 同一线位两者并存时链接线在上，不改任何装饰几何。
         for (line in snapshot.lines) {
+            if (line.links.isEmpty()) continue
             val measure = measureChunk(line)
             for (link in line.links) {
                 val span = linkSpanX(line, link, measure) ?: continue

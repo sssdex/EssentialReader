@@ -525,22 +525,28 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application),
      * 离开窗口内走掉的时间/变化的电量回前台立即跟上。
      */
     private fun updateTipInfo() {
-        val app = getApplication<Application>()
-        val batteryIntent = app.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        val level = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
-        val scale = batteryIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
-        val battery = if (level >= 0 && scale > 0) level * 100 / scale else 100
         val tip = engine.headerFooterVisibility()
         val tipSlots = engine.headerFooterTipSlots()
+        // 宿主已解析时间和电量。仅旧宿主需要回落字段，避免每次翻页重复查询系统。
+        val fallbackTime = if (tipSlots == null) engine.formatTimeNow() else null
+        val fallbackBattery = if (tipSlots == null) legacyBatteryPercent() else null
         _uiState.update {
             it.copy(
                 headerVisible = tip.headerVisible,
                 footerVisible = tip.footerVisible,
-                headerTime = engine.formatTimeNow(),
-                batteryPercent = battery,
+                headerTime = fallbackTime ?: it.headerTime,
+                batteryPercent = fallbackBattery ?: it.batteryPercent,
                 tipSlots = tipSlots,
             )
         }
+    }
+
+    private fun legacyBatteryPercent(): Int {
+        val app = getApplication<Application>()
+        val intent = app.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+        return if (level >= 0 && scale > 0) level * 100 / scale else 100
     }
 
     /**

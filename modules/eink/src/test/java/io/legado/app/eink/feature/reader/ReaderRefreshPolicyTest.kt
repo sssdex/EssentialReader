@@ -1,5 +1,7 @@
 package io.legado.app.eink.feature.reader
 
+import io.legado.app.eink.contract.ReaderChapterReviewCard
+import io.legado.app.eink.contract.ReaderImageSlot
 import io.legado.app.eink.designsystem.refresh.EInkRefreshIntent.*
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -33,6 +35,28 @@ class ReaderRefreshPolicyTest {
             policy.page(0, page, hasImage, 6) == FullRedraw
         }
         assertEquals(listOf(10, 16), redraws)
+    }
+
+    @Test fun nativeCardsKeepChapterAndIntervalCleanupButSkipImageCleanup() {
+        fun slot(native: Boolean) = ReaderImageSlot(
+            0f, 1188f, 0f, 499f, 499f, true, { _, _ -> error("不能加载位图") },
+            nativeReview = if (native) ReaderChapterReviewCard("本章说") else null,
+        )
+        val card = slot(true)
+        assertEquals(false, card.needsCleanup(55f))
+        assertEquals(true, listOf(card, slot(false)).any { it.needsCleanup(55f) })
+        assertEquals(PageTurn, policy.page(0, 3, card.needsCleanup(55f), 2))
+        assertEquals(FullRedraw, policy.page(0, 4, false, 2))
+        assertEquals(FullRedraw, policy.page(1, 0, false, 2))
+    }
+
+    @Test fun previewRowsRespectSlotAndSourceLimits() {
+        assertEquals(3, chapterPreviewRows(1188f, 499f, 2.75f, 8))
+        assertEquals(1, chapterPreviewRows(1188f, 444f, 2.75f, 1))
+        assertEquals(2, chapterPreviewRows(540f, 300f, 3f, 3))
+        assertEquals(0, chapterPreviewRows(640f, 90f, 3f, 3))
+        assertEquals(0, chapterPreviewRows(0f, 499f, 2f, 3))
+        assertEquals(0, chapterPreviewRows(1188f, 499f, 2.75f, 0))
     }
 
     @Test fun duplicateCallbacksDoNotAdvanceCleanup() {

@@ -298,12 +298,7 @@ fun ReaderRoute(
         val page = uiState.page ?: return@LaunchedEffect
         refreshPolicy.page(
             uiState.chapterIndex, uiState.pageIndex,
-            page.images.any { image ->
-                needsImageCleanup(
-                    image.x1 - image.x0, image.lineHeight, page.contentSpec.textSizePx,
-                    image.source, image.action,
-                )
-            },
+            page.images.any { it.needsCleanup(page.contentSpec.textSizePx) },
             EInkEngineRegistry.globalSettings.fullRefreshPageInterval,
         )?.let(refreshController::requestRefresh)
     }

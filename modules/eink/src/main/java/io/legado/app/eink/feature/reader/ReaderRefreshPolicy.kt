@@ -1,8 +1,12 @@
 package io.legado.app.eink.feature.reader
 
+import io.legado.app.eink.contract.ReaderImageSlot
 import io.legado.app.eink.designsystem.refresh.EInkRefreshIntent
 
-/** 小气泡和横跨一行的可点击 SVG 评论条跟随正文刷新。插图及章末大卡片单独清残影。 */
+/** 原生章末文字、小气泡和紧凑评论条跟随正文刷新，普通插图单独清残影。 */
+internal fun ReaderImageSlot.needsCleanup(fontPx: Float): Boolean =
+    nativeReview == null && needsImageCleanup(x1 - x0, lineHeight, fontPx, source, action)
+
 internal fun needsImageCleanup(
     width: Float,
     height: Float,
