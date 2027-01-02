@@ -36,6 +36,12 @@ interface ExploreEngine {
     /** 启用发现的书源流（enabledExplore 且 exploreUrl 非空）。 */
     fun sources(): Flow<List<ExploreSourceUiModel>> = emptyFlow()
 
+    /** 上次选中的发现书源 URL（跨 Tab/页面重建保持；null = 尚未选择）。 */
+    val selectedSourceUrl: String? get() = null
+
+    /** 记住用户选择的发现书源（发现页在用户切换时调用）。 */
+    fun selectSource(url: String) {}
+
     /** 解析某书源的发现分类列表。 */
     suspend fun kinds(sourceUrl: String): List<ExploreKindUiModel> = emptyList()
 

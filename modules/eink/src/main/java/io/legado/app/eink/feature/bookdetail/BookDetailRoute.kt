@@ -1,21 +1,22 @@
 package io.legado.app.eink.feature.bookdetail
 
 import android.widget.Toast
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.verticalScroll
@@ -30,10 +31,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -42,23 +41,28 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.legado.app.eink.R
 import io.legado.app.eink.app.EInkPagerInput
+import io.legado.app.eink.contract.BookCoverKind
+import io.legado.app.eink.contract.BookCoverOptionUiModel
 import io.legado.app.eink.contract.BookDetailUiModel
 import io.legado.app.eink.designsystem.R as DesignSystemR
+import io.legado.app.eink.designsystem.content.EInkHorizontalDivider
 import io.legado.app.eink.designsystem.content.EInkInfoRow
 import io.legado.app.eink.designsystem.content.EInkLoading
 import io.legado.app.eink.designsystem.content.EInkText
+import io.legado.app.eink.designsystem.content.einkVerticalScroll
+import io.legado.app.eink.designsystem.control.EInkButton
 import io.legado.app.eink.designsystem.control.EInkDialog
 import io.legado.app.eink.designsystem.interaction.EInkPressBlock
 import io.legado.app.eink.designsystem.interaction.einkClickable
 import io.legado.app.eink.designsystem.navigation.EInkOperationBar
 import io.legado.app.eink.designsystem.navigation.EInkOperationBarIcon
 import io.legado.app.eink.designsystem.navigation.EInkPageArrowsWidth
+import io.legado.app.eink.designsystem.navigation.EInkTopBar
 import io.legado.app.eink.designsystem.navigation.OperationBarIconButtonMaxWidth
 import io.legado.app.eink.designsystem.refresh.EInkRefreshIntent
 import io.legado.app.eink.designsystem.refresh.LocalEInkRefreshController
@@ -67,42 +71,29 @@ import io.legado.app.eink.designsystem.theme.EInkSpacing
 import io.legado.app.eink.designsystem.theme.EInkTheme
 import io.legado.app.eink.feature.common.EInkBookCover
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 
-/** 详情页封面宽高比。 */
-private const val CoverAspectRatio = 0.75f
+/** 详情页头部封面尺寸（封面左、信息右；66:90 等比）。 */
+private val DetailCoverWidth = 104.dp
+private val DetailCoverHeight = DetailCoverWidth * (90f / 66f)
 
-/** 封面页封面区目标高度占内容区视口的比例（旧版固定比例，观感基准）。 */
-private const val CoverAreaFraction = 0.65f
-
-/** 跨页重叠量：简介翻页步进 = 简介区高 - 该值，保证跨页处的文字在上下两页都完整可见。 */
-private val PageOverlap = 56.dp
+/** 切换封面候选缩略图尺寸。 */
+private val CoverOptionThumbWidth = 44.dp
+private val CoverOptionThumbHeight = 60.dp
 
 /** 底栏槽位最小宽度（触控目标下限，与 EInkOperationBarIcon 的自适应注释一致）。 */
 private val CompactBottomSlotMinWidth = 48.dp
 
-/** 信息区动作按钮（目录/换源）高度：最小样式（用户决策 2026-09-22）。 */
+/** 非紧凑模式信息区动作按钮（目录/换源）。 */
 private val DetailActionButtonHeight = 32.dp
-
-/** 信息区动作按钮图标尺寸：与 32dp 高的最小样式配套。 */
 private val DetailActionButtonIconSize = 16.dp
 
 /**
  * 书籍详情 Route — ViewModel 感知层。
  *
- * 布局：无顶栏。内容为单列连续滚动流——封面区（靠顶，约 0.65 视口，
- * 封面区内居中）→ 基础信息 → 简介（至少一屏）；底部操作栏 返回 /
- * 阅读 / 加架(移出) / 目录 / 换源 居左连续 + 翻页胶囊。
- *
- * 多设备布局：屏宽足以让底栏容纳全部 7 个功能（返回/阅读/加书架/目录/
- * 换源/上翻/下翻，5 个图标槽均分「屏宽 - 胶囊 - 右缘距」≥ 48dp）时，
- * 目录与换源并入底栏；否则底栏只留 返回/阅读/加书架，目录与换源以
- * 「图标 + 文字」按钮横向排布在作者信息区（章节行）之下。
- *
- * 翻页（整页跳转，禁止自由滑动）：第一次下翻跳到「封面移出」锚点——
- * 基础信息对齐视口顶，简介紧随其后；之后按整页步进（视口高 - 重叠量）
- * 继续翻，跨页重叠保证文字不被截断。底部 ▲▼ 与上下滑动手势统一触发
- * 同一翻页动作。
+ * 信息架构对齐原版 Legado 详情页（墨水屏灰度适配）：
+ * 顶栏（返回 + 刷新）→ 封面左 / 书名·作者·书源·分类·字数·章节在右的
+ * 头部 → 阅读进度与最新章节摘要 → 简介 → 底部操作栏（返回/阅读/加书架/
+ * 目录/换源 + 上下翻页）。
  */
 @Composable
 fun BookDetailRoute(
@@ -142,6 +133,11 @@ fun BookDetailRoute(
         onRead = { onRead(effectiveBookUrl) },
         // 换源后本页经 bookChanged 事件跟随刷新，effectiveBookUrl 即新源地址
         onChangeSource = { onChangeSource(effectiveBookUrl) },
+        onRefresh = viewModel::refreshDetail,
+        onCoverClick = viewModel::openCoverPicker,
+        onCloseCoverPicker = viewModel::closeCoverPicker,
+        onApplyCover = viewModel::applyCover,
+        onSearchOnlineCovers = viewModel::searchOnlineCovers,
     )
 
     if (showRemoveConfirm) {
@@ -173,64 +169,31 @@ internal fun BookDetailScreen(
     onOpenToc: () -> Unit,
     onRead: () -> Unit,
     onChangeSource: () -> Unit,
+    onRefresh: () -> Unit = {},
+    onCoverClick: () -> Unit = {},
+    onCloseCoverPicker: () -> Unit = {},
+    onApplyCover: (BookCoverOptionUiModel) -> Unit = {},
+    onSearchOnlineCovers: () -> Unit = {},
 ) {
-    // 单列连续滚动：封面（靠顶）→ 基础信息 → 简介为同一滚动流，
-    // 单列连续滚动：封面（靠顶）→ 信息区 → 简介为同一滚动流，
-    // 禁止自由滑动，按钮与滑动手势统一整页跳转。
-    // 翻页锚点：第一次下翻直接跳到「封面移出」位置（信息区对齐视口顶）；
-    // 之后信息区钉住视口顶，简介按整页步进（视口高 - 重叠量）继续翻，
-    // 简介不足一页时锚点即最后一页。
-    // 各尺寸/滚动位置用 saveable：进出换源/目录页返回时 Route 重建，
-    // remember 会重置——视口高归零会让封面区经历「0 高 → 撑开」的
-    // 从无到有跳动，滚动位置也随用户翻页处丢失
+    // 单列连续滚动流（禁用自由滑动），上下箭头/手势按视口整页跳转。
+    // 翻页状态用 saveable：进出换源/目录页返回保持位置
     val detailScrollState = rememberSaveable(saver = ScrollState.Saver) {
         ScrollState(0)
     }
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
-    var detailViewportHeightPx by rememberSaveable { mutableIntStateOf(0) }
-    // 信息区/简介高参与尾部垫高计算（垫高在简介之后，首帧 0 不影响
-    // 首屏布局，次帧就绪只影响翻页可用性）
-    var infoHeightPx by rememberSaveable { mutableIntStateOf(0) }
-    var introHeightPx by rememberSaveable { mutableIntStateOf(0) }
-    val overlapPx = with(density) { PageOverlap.toPx() }.roundToInt()
-    // 封面锚点 = 封面区占视口比例的直接推导（与封面区 height 的取整链
-    // 逐位一致），不依赖帧末测量回传——首帧即正确，副本不会闪现在视口顶
-    val coverAnchorPx =
-        (detailViewportHeightPx * CoverAreaFraction).roundToInt()
-    val detailStep = (detailViewportHeightPx - overlapPx).coerceAtLeast(1)
-    // 尾部垫高（DetailContent 的 Spacer）：保证「信息区之后的内容 ≥ 一屏」
-    // （锚点可达、封面能整块移出）且 ≥ 信息区高（钉顶不被列表末尾顶出、
-    // 简介尾部可达）。简介不足时它就是锚点后的空白，不再产生多余翻页。
-    val tailSpacerPx = maxOf(
-        infoHeightPx,
-        detailViewportHeightPx - infoHeightPx - introHeightPx
-    ).coerceAtLeast(0)
-    // 最后一个翻页落点：留出垫高的空白，翻完恰好停在简介尾部
-    val lastTargetPx =
-        (detailScrollState.maxValue - tailSpacerPx).coerceAtLeast(0)
-
-    // 书籍未就绪（加载中/未找到）时两向都禁用，避免空内容翻页
-    val canPageUp = state.book != null && detailScrollState.value > 0
-    val canPageDown = state.book != null && detailScrollState.value <
-        maxOf(coverAnchorPx, lastTargetPx)
-    // 翻页后上报 PageTurn 意图（规范 §26/§40）
+    var viewportHeightPx by remember { mutableIntStateOf(0) }
     val refresh = LocalEInkRefreshController.current
+
+    val canPageUp = state.book != null && detailScrollState.value > 0
+    val canPageDown = state.book != null &&
+        detailScrollState.value < detailScrollState.maxValue
     val pageUp: () -> Unit = {
         if (canPageUp) {
             scope.launch {
-                // 锚点页上翻 → 回封面（封面顶部对齐视口顶）；锚点之后
-                // 逐页回翻简介，落点钳到锚点——末落点与锚点间距不足一
-                // 整步（末页被钳到简介结尾）时也不会一步跨回封面、
-                // 跳过简介首页
-                detailScrollState.scrollTo(
-                    if (detailScrollState.value <= coverAnchorPx) {
-                        0
-                    } else {
-                        (detailScrollState.value - detailStep)
-                            .coerceAtLeast(coverAnchorPx)
-                    }
-                )
+                val target = (detailScrollState.value - viewportHeightPx.coerceAtLeast(1))
+                    .coerceAtLeast(0)
+                detailScrollState.scrollTo(target)
             }
             refresh.requestRefresh(EInkRefreshIntent.PageTurn)
         }
@@ -238,15 +201,8 @@ internal fun BookDetailScreen(
     val pageDown: () -> Unit = {
         if (canPageDown) {
             scope.launch {
-                // 未越过封面锚点：跳到信息区顶部（封面移出）；
-                // 已越过：整页步进，落点钳到最后翻页位（maxValue 由
-                // scrollTo 自身钳制）
-                val target = if (detailScrollState.value < coverAnchorPx) {
-                    coverAnchorPx
-                } else {
-                    (detailScrollState.value + detailStep)
-                        .coerceAtMost(lastTargetPx)
-                }
+                val target = (detailScrollState.value + viewportHeightPx.coerceAtLeast(1))
+                    .coerceAtMost(detailScrollState.maxValue)
                 detailScrollState.scrollTo(target)
             }
             refresh.requestRefresh(EInkRefreshIntent.PageTurn)
@@ -269,35 +225,40 @@ internal fun BookDetailScreen(
             .fillMaxSize()
             .background(EInkTheme.colorScheme.background)
     ) {
-        // 多设备布局：底栏 7 功能（返回/阅读/加书架/目录/换源/上翻/下翻）需要
-        // 5 个图标槽 + 翻页胶囊。5 槽均分「布局宽 - 胶囊宽 - 底栏右缘距」不低于
-        // 48dp 触控目标时目录与换源并入底栏，否则它们移入信息区按钮行。
-        // 槽宽封顶与图标组件的收敛上限同源，宽屏上不留过高过宽的槽。
-        // 宽度取 BoxWithConstraints 实测约束而非 Configuration.screenWidthDp：
-        // 入口 Activity 声明了 configChanges（含 orientation|screenSize），旋转
-        // 不重建 Activity，Configuration 可能滞后于实际窗口——旋转后以旧宽
-        // 排布会溢出，实测约束随布局即时更新
+        // 带宽足够容纳 5 个动作槽 + 翻页胶囊时，目录/换源并入底栏；
+        // 否则它们以图标+文字按钮落在信息区（与旧版多设备策略一致）
         val screenWidth = maxWidth
         val compactSlotWidth = ((screenWidth - EInkPageArrowsWidth - EInkSpacing.m) / 5)
             .coerceAtMost(OperationBarIconButtonMaxWidth)
         val useCompactBottomBar = compactSlotWidth >= CompactBottomSlotMinWidth
-        // 紧凑模式下各槽显式等宽；常规模式传 null 回落组件自身的自适应规则
         val bottomSlotWidth: Dp? = if (useCompactBottomBar) compactSlotWidth else null
 
         Column(modifier = Modifier.fillMaxSize()) {
-            // 内容区整体接管翻页手势；实测高即翻页视口（锚点/步进基准）
+            EInkTopBar(
+                title = "书籍详情",
+                onBack = onBack,
+                actionsFillMax = true,
+                actions = {
+                    EInkOperationBarIcon(
+                        icon = painterResource(R.drawable.eink_ic_refresh_black_24dp),
+                        contentDescription = if (state.isRefreshing) "刷新中" else "刷新详情",
+                        label = if (state.isRefreshing) "刷新中" else "刷新",
+                        enabled = !state.isRefreshing && state.book != null,
+                        onClick = onRefresh,
+                    )
+                },
+            )
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .onSizeChanged { detailViewportHeightPx = it.height }
+                    .onSizeChanged { viewportHeightPx = it.height }
                     .EInkPagerInput(onPageUp = pageUp, onPageDown = pageDown)
             ) {
                 when {
                     state.isLoading -> {
                         Box(
-                            modifier = Modifier
-                                .fillMaxSize(),
+                            modifier = Modifier.fillMaxSize(),
                             contentAlignment = Alignment.Center
                         ) {
                             EInkLoading(textStyle = EInkTheme.typography.titleLarge)
@@ -314,30 +275,20 @@ internal fun BookDetailScreen(
                     }
 
                     else -> {
-                        // ?: return 在非 inline 的 content lambda 中不合法，
-                        // 以 lambda 标签提前结束本层组合（book 为空属防御分支）
                         val book = state.book ?: return@BoxWithConstraints
                         DetailContent(
                             book = book,
-                            viewportHeight = with(density) {
-                                detailViewportHeightPx.toDp()
-                            },
-                            tailSpacerHeight = with(density) {
-                                tailSpacerPx.toDp()
-                            },
                             showInfoActions = !useCompactBottomBar,
                             onOpenToc = onOpenToc,
                             onChangeSource = onChangeSource,
+                            onCoverClick = onCoverClick,
                             scrollState = detailScrollState,
-                            coverAnchorPx = coverAnchorPx,
-                            onInfoHeightChanged = { infoHeightPx = it },
-                            onIntroHeightChanged = { introHeightPx = it }
                         )
                     }
                 }
             }
             // 底部操作栏：返回 / 阅读 / 加架(移出) /（紧凑）目录 / 换源
-            // 居左连续 + 翻页胶囊（按钮与滑动手势统一）
+            // 居左连续 + 上下翻页箭头
             EInkOperationBar(
                 tabs = emptyList(),
                 selectedTabIndex = 0,
@@ -397,137 +348,181 @@ internal fun BookDetailScreen(
             )
         }
     }
-}
 
-/**
- * 详情内容（单列连续滚动流 + 信息区钉顶）：
- *
- * 滚动列：封面区（靠顶，占视口 [CoverAreaFraction]，封面在区内等比居中）
- * → 信息区本尊 → 简介 → 尾部垫高（见 [tailSpacerHeight]）。
- * 信息区高度由内容自撑（不依赖测量回传），首次进入首帧布局即稳定，
- * 不出现「占位 0 高 → 撑开」的跳动。
- *
- * 钉顶：同内容副本画在覆盖层，位置公式与流内本尊的视口投影恒等
- * （锚点 - 滚动值），两者任何时刻重合——未过锚点时副本盖在本尊上
- * （视觉一份）；滚动越过锚点后本尊随流滚出，副本钉在视口顶，简介从
- * 其下滚过，无论翻多少页书名/作者始终可见。副本高度实测仅用于
- * 尾部垫高计算。滚动关闭手势，仅 ▲▼/滑动经锚点/步进驱动。
- */
-@Composable
-private fun DetailContent(
-    book: BookDetailUiModel,
-    viewportHeight: Dp,
-    tailSpacerHeight: Dp,
-    showInfoActions: Boolean,
-    onOpenToc: () -> Unit,
-    onChangeSource: () -> Unit,
-    scrollState: ScrollState,
-    coverAnchorPx: Int,
-    onInfoHeightChanged: (Int) -> Unit,
-    onIntroHeightChanged: (Int) -> Unit,
-) {
-    Box(modifier = Modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(scrollState, enabled = false)
-        ) {
-            // 封面区：固定高度占位（高度取视口比例直接推导，与翻页锚点
-            // 同源），封面等比居中
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(viewportHeight * CoverAreaFraction)
-                    .padding(EInkSpacing.m)
-            ) {
-                // BoxWithConstraints 默认 TopStart，须显式居中，否则封面贴区左上角；
-                // 高度约束来自外层固定 height（滚动列子项约束为无穷大，不能在
-                // 滚动列根上取视口高——视口高经 [viewportHeight] 传入）
-                BoxWithConstraints(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    val coverHeight = maxHeight
-                    val coverWidth = minOf(
-                        coverHeight * CoverAspectRatio,
-                        maxWidth
-                    )
-                    // 视口高经 onSizeChanged 状态传入，首帧组合时可能为 0：
-                    // 尺寸未就绪跳过封面（Coil 请求拒绝 0px），次帧上报后
-                    // 重组补上
-                    if (coverWidth > 0.dp) {
-                        val resolvedHeight = coverWidth / CoverAspectRatio
-                        EInkBookCover(
-                            url = book.coverUrl,
-                            name = book.name,
-                            author = book.displayAuthor,
-                            sourceOrigin = book.origin,
-                            modifier = Modifier
-                                .width(coverWidth)
-                                .height(resolvedHeight),
-                            width = coverWidth,
-                            height = resolvedHeight
-                        )
-                    }
-                }
-            }
-            // 信息区本尊：高度由内容自撑（首帧即稳定）
-            BookInfoBlock(
-                book = book,
-                showActions = showInfoActions,
-                onOpenToc = onOpenToc,
-                onChangeSource = onChangeSource
-            )
-            // 简介
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = EInkSpacing.m, vertical = EInkSpacing.m)
-                    .onSizeChanged { onIntroHeightChanged(it.height) }
-            ) {
-                EInkText(
-                    text = book.intro?.takeIf { it.isNotBlank() }
-                        ?: "暂无简介",
-                    style = EInkTheme.typography.bodyLarge,
-                    color = EInkTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = EInkSpacing.s)
-                )
-            }
-            // 尾部垫高（Screen 层按「信息区+简介 ≥ 一屏 且 ≥ 信息区高」算出）
-            Spacer(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(tailSpacerHeight)
-            )
-        }
-        // 钉顶副本（覆盖层，后声明者画在上层）：位置公式「锚点 - 滚动值」
-        // 与本尊的视口投影恒等、任何时刻重合——副本不透明背景盖住本尊，
-        // 视觉始终一份；过锚点后本尊滚出、副本钉顶，背景遮住滚过的简介
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .offset { IntOffset(0, (coverAnchorPx - scrollState.value).coerceAtLeast(0)) }
-                .background(EInkTheme.colorScheme.background)
-                .onSizeChanged { onInfoHeightChanged(it.height) }
-        ) {
-            BookInfoBlock(
-                book = book,
-                showActions = showInfoActions,
-                onOpenToc = onOpenToc,
-                onChangeSource = onChangeSource
-            )
-        }
+    if (state.showCoverPicker && state.book != null) {
+        CoverPickerDialog(
+            book = state.book,
+            state = state,
+            onClose = onCloseCoverPicker,
+            onSearchOnline = onSearchOnlineCovers,
+            onApply = onApplyCover,
+        )
     }
 }
 
 /**
- * 基础信息区：书名 → 作者 → 书源（均居中；书源行与作者同款排版，下划线
- * 示意可点、点击进入换源，本地书 displaySource 为 null 时该行不出现）
- * → 章节两行（最新/在读，组件整体居中）→（非紧凑）目录/换源最小按钮行
- * （宽度随内容收缩、整行居中，两侧留白）。作为详情滚动页的头部，随滚动流整体翻页。
+ * 连续分页滚动列：头部（封面+信息）→ 阅读进度摘要 → 简介。
+ * 只有整页跳转（verticalScroll enabled=false），由上下箭头驱动。
  */
 @Composable
-private fun BookInfoBlock(
+private fun DetailContent(
+    book: BookDetailUiModel,
+    showInfoActions: Boolean,
+    onOpenToc: () -> Unit,
+    onChangeSource: () -> Unit,
+    onCoverClick: () -> Unit,
+    scrollState: ScrollState,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(scrollState, enabled = false)
+    ) {
+        BookHeader(
+            book = book,
+            onCoverClick = onCoverClick,
+            onChangeSource = onChangeSource,
+        )
+        EInkHorizontalDivider()
+        ChapterAndActions(
+            book = book,
+            showActions = showInfoActions,
+            onOpenToc = onOpenToc,
+            onChangeSource = onChangeSource,
+        )
+        EInkHorizontalDivider()
+        IntroSection(book = book)
+        Spacer(modifier = Modifier.height(EInkSpacing.l))
+    }
+}
+
+/**
+ * 头部：封面居左（可点击切换封面，下方提示文字）+ 右侧书名列：
+ * 书名 → 作者 → 书源（下划线可点换源）→ 字数/章节元信息 → 分类与分组标签。
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun BookHeader(
+    book: BookDetailUiModel,
+    onCoverClick: () -> Unit,
+    onChangeSource: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = EInkSpacing.m, vertical = EInkSpacing.m),
+        horizontalArrangement = Arrangement.spacedBy(EInkSpacing.m),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .width(DetailCoverWidth)
+                .einkClickable(
+                    role = Role.Button,
+                    onClickLabel = "切换封面",
+                    onClick = onCoverClick,
+                )
+        ) {
+            EInkBookCover(
+                url = book.coverUrl,
+                name = book.name,
+                author = book.displayAuthor,
+                sourceOrigin = book.origin,
+                modifier = Modifier
+                    .width(DetailCoverWidth)
+                    .height(DetailCoverHeight),
+                width = DetailCoverWidth,
+                height = DetailCoverHeight,
+            )
+            Spacer(modifier = Modifier.height(EInkSpacing.xs))
+            EInkText(
+                text = "点击封面切换",
+                style = EInkTheme.typography.labelSmall,
+                color = EInkTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+            )
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(EInkSpacing.xs),
+        ) {
+            EInkText(
+                text = book.name,
+                style = EInkTheme.typography.headlineSmall,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
+            EInkText(
+                text = book.displayAuthor.ifBlank { "佚名" },
+                style = EInkTheme.typography.bodyMedium,
+                color = EInkTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            book.displaySource?.takeIf { it.isNotBlank() }?.let { source ->
+                EInkText(
+                    text = source,
+                    style = EInkTheme.typography.bodyMedium,
+                    color = EInkTheme.colorScheme.onSurfaceVariant,
+                    textDecoration = TextDecoration.Underline,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.einkClickable(
+                        role = Role.Button,
+                        onClickLabel = "切换书源",
+                        onClick = onChangeSource,
+                    ),
+                )
+            }
+            val metaLine = buildList {
+                book.wordCount?.takeIf { it.isNotBlank() }?.let { add(it) }
+                if (book.totalChapterNum > 0) add("共 ${book.totalChapterNum} 章")
+            }.joinToString(" · ")
+            if (metaLine.isNotBlank()) {
+                EInkText(
+                    text = metaLine,
+                    style = EInkTheme.typography.bodySmall,
+                    color = EInkTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (book.groupNames.isNotEmpty() || book.kindLabels.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(EInkSpacing.xs),
+                    verticalArrangement = Arrangement.spacedBy(EInkSpacing.xs),
+                ) {
+                    book.groupNames.forEach { name -> TagChip("分组：$name") }
+                    book.kindLabels.forEach { label -> TagChip(label) }
+                }
+            }
+        }
+    }
+}
+
+/** 墨水屏标签：白底黑框直角小标签（不用填充色块，避免灰阶反白闪烁）。 */
+@Composable
+private fun TagChip(text: String) {
+    Box(
+        modifier = Modifier
+            .border(1.dp, EInkTheme.colorScheme.outline, EInkShapes.small)
+            .padding(horizontal = EInkSpacing.xs, vertical = EInkSpacing.xxs)
+    ) {
+        EInkText(
+            text = text,
+            style = EInkTheme.typography.labelSmall,
+            color = EInkTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/**
+ * 阅读进度与最新章节摘要 +（非紧凑模式）目录/换源按钮行。
+ */
+@Composable
+private fun ChapterAndActions(
     book: BookDetailUiModel,
     showActions: Boolean,
     onOpenToc: () -> Unit,
@@ -537,62 +532,38 @@ private fun BookInfoBlock(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = EInkSpacing.m, vertical = EInkSpacing.s),
-        horizontalAlignment = Alignment.CenterHorizontally
+        verticalArrangement = Arrangement.spacedBy(EInkSpacing.xs),
     ) {
-        // 书名
+        val progressText = if (book.totalChapterNum > 0) {
+            val readIndex = (book.durChapterIndex + 1).coerceIn(1, book.totalChapterNum)
+            "已读至第 $readIndex 章 / 共 ${book.totalChapterNum} 章"
+        } else if (book.durChapterIndex > 0 || book.durChapterPos > 0) {
+            "已读至第 ${book.durChapterIndex + 1} 章"
+        } else {
+            "尚未开始阅读"
+        }
         EInkText(
-            text = book.name,
-            style = EInkTheme.typography.headlineLarge,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.fillMaxWidth()
-        )
-        // 作者
-        EInkText(
-            text = book.displayAuthor,
+            text = progressText,
             style = EInkTheme.typography.titleSmall,
-            color = EInkTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = EInkSpacing.xs)
+            color = EInkTheme.colorScheme.onSurface,
         )
-        // 书源：与作者同款排版（titleSmall/居中/单行截断），下划线示意
-        // 可点，点击直达换源；整行可点放宽触控目标（本地书无此行）
-        book.displaySource?.takeIf { it.isNotBlank() }?.let { source ->
-            EInkText(
-                text = source,
-                style = EInkTheme.typography.titleSmall,
-                color = EInkTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                textDecoration = TextDecoration.Underline,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = EInkSpacing.xs)
-                    .einkClickable(
-                        role = Role.Button,
-                        onClickLabel = "切换书源",
-                        onClick = onChangeSource
-                    )
+        book.currentChapterTitle?.takeIf { it.isNotBlank() }?.let {
+            EInkInfoRow(
+                iconRes = R.drawable.eink_ic_history,
+                text = "当前：$it",
+                style = EInkTheme.typography.bodyMedium,
             )
         }
-
-        // 最新章节 + 当前进度章节：两行左对齐、整体居中
-        ChapterRows(
-            latestChapterTitle = book.latestChapterTitle,
-            currentChapterTitle = book.currentChapterTitle
-        )
-
-        // 非紧凑布局：目录/换源不进底栏。最小号「图标 + 文字」按钮宽度
-        // 随内容收缩，行不占满全宽、在父容器中居中，两侧留白
+        book.latestChapterTitle?.takeIf { it.isNotBlank() }?.let {
+            EInkInfoRow(
+                iconRes = R.drawable.eink_ic_book_last,
+                text = "最新：$it",
+                style = EInkTheme.typography.bodyMedium,
+            )
+        }
         if (showActions) {
             Row(
-                modifier = Modifier.padding(top = EInkSpacing.s),
+                modifier = Modifier.padding(top = EInkSpacing.xs),
                 horizontalArrangement = Arrangement.spacedBy(EInkSpacing.m)
             ) {
                 DetailActionButton(
@@ -610,40 +581,34 @@ private fun BookInfoBlock(
     }
 }
 
-/**
- * 章节信息组件：最新章节 + 当前进度章节两行。行内左对齐（两行图标与
- * 文字左边缘对齐），组件宽度随最长行收缩、在父容器中整体居中，
- * 避免逐行各自居中时长短参差。标题为空/空白时跳过对应行。
- */
+/** 简介区：标题 + 正文（纯黑白正文大字号，适合墨水屏长文阅读）。 */
 @Composable
-private fun ChapterRows(
-    latestChapterTitle: String?,
-    currentChapterTitle: String?
-) {
-    Column(horizontalAlignment = Alignment.Start) {
-        latestChapterTitle?.takeIf { it.isNotBlank() }?.let {
-            EInkInfoRow(
-                iconRes = R.drawable.eink_ic_book_last,
-                text = it,
-                style = EInkTheme.typography.titleSmall,
-                modifier = Modifier.padding(top = EInkSpacing.s)
-            )
-        }
-        currentChapterTitle?.takeIf { it.isNotBlank() }?.let {
-            EInkInfoRow(
-                iconRes = R.drawable.eink_ic_history,
-                text = it,
-                style = EInkTheme.typography.titleSmall,
-                modifier = Modifier.padding(top = EInkSpacing.s)
-            )
-        }
+private fun IntroSection(book: BookDetailUiModel) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = EInkSpacing.m, vertical = EInkSpacing.s),
+        verticalArrangement = Arrangement.spacedBy(EInkSpacing.xs),
+    ) {
+        EInkText(
+            text = "简介",
+            style = EInkTheme.typography.titleMedium,
+            color = EInkTheme.colorScheme.onSurface,
+        )
+        EInkText(
+            text = book.intro?.takeIf { it.isNotBlank() } ?: "暂无简介",
+            style = EInkTheme.typography.bodyLarge,
+            color = if (book.intro.isNullOrBlank()) {
+                EInkTheme.colorScheme.onSurfaceVariant
+            } else {
+                EInkTheme.colorScheme.onSurface
+            },
+        )
     }
 }
 
 /**
- * 信息区动作按钮：图标在左、文案在右的最小样式（labelSmall + 32dp 高；
- * EInkButton 无图标槽，此为详情页私有形态；按压瞬时反色 + 描边常态
- * 与 DS 按钮语言一致）。
+ * 信息区动作按钮：图标在左、文案在右的最小样式（labelSmall + 32dp 高）。
  */
 @Composable
 private fun DetailActionButton(
@@ -658,14 +623,12 @@ private fun DetailActionButton(
         shape = EInkShapes.small,
         modifier = modifier.height(DetailActionButtonHeight),
     ) { colors, _ ->
-        // 描边取舍与 EInkButton 同源：常态轮廓线，按压（实心反色）时边框取
-        // 容器色与色块融合（内层首子绘制，与节点级 border 同界同形）
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .border(
                     1.dp,
-                    if (colors.containerColor != Color.Transparent) {
+                    if (colors.containerColor != androidx.compose.ui.graphics.Color.Transparent) {
                         colors.containerColor
                     } else {
                         EInkTheme.colorScheme.outline
@@ -674,24 +637,146 @@ private fun DetailActionButton(
                 )
         )
         Row(
-            // 宽度随内容收缩后需要内边距，避免图标/文字贴描边
             modifier = Modifier.padding(horizontal = EInkSpacing.m),
             horizontalArrangement = Arrangement.spacedBy(EInkSpacing.xs),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Image(
+            androidx.compose.foundation.Image(
                 painter = painterResource(iconRes),
                 contentDescription = null,
-                modifier = Modifier.size(DetailActionButtonIconSize),
-                colorFilter = ColorFilter.tint(colors.contentColor)
+                modifier = Modifier
+                    .width(DetailActionButtonIconSize)
+                    .height(DetailActionButtonIconSize),
+                colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(colors.contentColor),
             )
             EInkText(
                 text = label,
                 style = EInkTheme.typography.labelSmall,
                 color = colors.contentColor,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
             )
+        }
+    }
+}
+
+/**
+ * 切换封面弹层：默认封面 / 书源封面 / 在线候选（其他书源搜索到的封面图）。
+ * 点击候选立即应用；顶部按钮可再补搜一轮在线封面。
+ */
+@Composable
+private fun CoverPickerDialog(
+    book: BookDetailUiModel,
+    state: BookDetailUiState,
+    onClose: () -> Unit,
+    onSearchOnline: () -> Unit,
+    onApply: (BookCoverOptionUiModel) -> Unit,
+) {
+    EInkDialog(
+        onDismiss = onClose,
+        title = "切换封面",
+        showActions = false,
+        onClose = onClose,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 560.dp)
+                .einkVerticalScroll(),
+            verticalArrangement = Arrangement.spacedBy(EInkSpacing.xs),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(EInkSpacing.s),
+            ) {
+                EInkText(
+                    text = when {
+                        state.coverSearching -> "正在搜索在线封面…"
+                        else -> "共 ${state.coverOptions.size} 个候选"
+                    },
+                    style = EInkTheme.typography.bodySmall,
+                    color = EInkTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                EInkButton(
+                    text = if (state.coverSearching) "搜索中" else "搜索在线封面",
+                    onClick = onSearchOnline,
+                    enabled = !state.coverSearching && !state.coverApplying,
+                    height = 32.dp,
+                    contentPadding = PaddingValues(horizontal = EInkSpacing.s),
+                    style = EInkTheme.typography.bodySmall,
+                )
+            }
+            state.coverOptions.forEach { option ->
+                val isCurrent = when (option.kind) {
+                    BookCoverKind.DEFAULT -> book.coverUrl == null
+                    BookCoverKind.SOURCE -> !book.coverIsCustom && book.coverUrl == option.coverUrl
+                    BookCoverKind.ONLINE -> book.coverIsCustom && book.coverUrl == option.coverUrl
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(
+                            1.dp,
+                            if (isCurrent) EInkTheme.colorScheme.onSurface
+                            else EInkTheme.colorScheme.outline,
+                            EInkShapes.small,
+                        )
+                        .einkClickable(
+                            enabled = !state.coverApplying,
+                            role = Role.Button,
+                            onClickLabel = "使用封面：${option.label}",
+                            onClick = { onApply(option) },
+                        )
+                        .padding(EInkSpacing.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(EInkSpacing.s),
+                ) {
+                    EInkBookCover(
+                        url = option.coverUrl,
+                        name = book.name,
+                        author = book.displayAuthor,
+                        sourceOrigin = book.origin,
+                        modifier = Modifier
+                            .width(CoverOptionThumbWidth)
+                            .height(CoverOptionThumbHeight),
+                        width = CoverOptionThumbWidth,
+                        height = CoverOptionThumbHeight,
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        EInkText(
+                            text = option.label,
+                            style = EInkTheme.typography.titleSmall,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        EInkText(
+                            text = when (option.kind) {
+                                BookCoverKind.DEFAULT -> "默认文字封面"
+                                BookCoverKind.SOURCE -> "书源自带封面"
+                                BookCoverKind.ONLINE -> "在线封面候选"
+                            },
+                            style = EInkTheme.typography.bodySmall,
+                            color = EInkTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    EInkText(
+                        text = if (isCurrent) "当前" else "选择",
+                        style = EInkTheme.typography.bodySmall,
+                        color = if (isCurrent) EInkTheme.colorScheme.onSurfaceVariant
+                        else EInkTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+            if (state.coverOptions.isEmpty() && state.coverSearching) {
+                EInkText(
+                    text = "正在加载候选…",
+                    style = EInkTheme.typography.bodyMedium,
+                    color = EInkTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = EInkSpacing.m),
+                )
+            }
         }
     }
 }

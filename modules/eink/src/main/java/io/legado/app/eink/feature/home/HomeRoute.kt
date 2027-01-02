@@ -32,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -68,6 +69,9 @@ import io.legado.app.eink.designsystem.refresh.LocalEInkRefreshController
 import io.legado.app.eink.designsystem.theme.EInkSpacing
 import io.legado.app.eink.designsystem.theme.EInkTheme
 import io.legado.app.eink.feature.bookshelf.ADJUST_PAGE_SIZE_FALLBACK
+import io.legado.app.eink.feature.bookshelf.BOOKSHELF_GRID_ROWS_PER_PAGE
+import io.legado.app.eink.feature.bookshelf.bookshelfGridGeometry
+import io.legado.app.eink.feature.bookshelf.bookshelfGridTitleHeight
 import io.legado.app.eink.feature.bookshelf.BookAssignPanel
 import io.legado.app.eink.feature.bookshelf.BookContextMenu
 import io.legado.app.eink.feature.bookshelf.BookshelfScreen
@@ -260,6 +264,14 @@ internal fun HomeRoute(
     var selectedBookUrls by remember { mutableStateOf(setOf<String>()) }
     var deleteTargets by remember { mutableStateOf<List<String>?>(null) }
     var showBatchGroup by remember { mutableStateOf(false) }
+    // 书架内容区实测高度（px）：网格按固定 3 行一页反推封面高度，保证
+    // 3 行完整落在视口内、不依赖自由滚动/半截行
+    var shelfContentHeightPx by remember { mutableIntStateOf(0) }
+    val activeGridColumns = if (orientation == Configuration.ORIENTATION_LANDSCAPE) {
+        uiState.style.landscapeGridColumns
+    } else {
+        uiState.style.gridColumns
+    }
 
 
     // 列表封面尺寸单点解析（同网格格宽约定：显示与预取共用同一 Dp 值，
@@ -289,8 +301,8 @@ internal fun HomeRoute(
         uiState.selectedScopeId, uiState.selectedFilterId,
     )
     // 标题最大行数与每行列数（竖屏/横屏两键）都改变网格条目几何
-    // （行高/列数），必须重建并重测页项数；对齐只改文字位置，不影响
-    // 几何，不入键
+    // （行高/列数），必须重建页状态；网格固定 3 行 × 当前列数 = 一页
+    // （竖屏 3×4 = 12 项），页项数不再依赖实测完整行
     val gridPager = rememberEInkGridPagerState(
         orientation,
         uiState.style.gridColumns,
@@ -298,6 +310,7 @@ internal fun HomeRoute(
         uiState.style.titleMaxLines,
         uiState.selectedScopeId,
         uiState.selectedFilterId,
+        fixedPageItemCount = activeGridColumns * BOOKSHELF_GRID_ROWS_PER_PAGE,
     )
     val pager: EInkPageController = if (uiState.isGridLayout) gridPager else listPager
     // 「我的」页独立分页状态（条目整页翻页，对齐书架约定；行高与方向
@@ -417,7 +430,6 @@ internal fun HomeRoute(
             val activeTotal = if (isBookshelfTab) totalBooks
             else minePager.listState.layoutInfo.totalItemsCount
             EInkPageArrows(
-                vertical = selectedTab == HomeTabs.MINE,
                 pageUpEnabled = activePager.canPageUp(),
                 pageDownEnabled = activePager.canPageDown(activeTotal),
                 onPageUp = { if (isBookshelfTab) pageUp() else minePageUp() },
@@ -433,11 +445,7 @@ internal fun HomeRoute(
         val availableWidth = maxWidth
         // 显示列数 = 当前形态的字面档位（竖屏/横屏各取各的设定键，与宿主
         // 同规则）；显示与预热共用同一列数（封面缓存键一致的前提）
-        val gridColumns = if (orientation == Configuration.ORIENTATION_LANDSCAPE) {
-            uiState.style.landscapeGridColumns
-        } else {
-            uiState.style.gridColumns
-        }
+        val gridColumns = activeGridColumns
         LaunchedEffect(viewModel) {
             if (coversReady) return@LaunchedEffect
             awaitLocalCovers(
@@ -451,26 +459,38 @@ internal fun HomeRoute(
             )
         }
         val gridCellWidth = bookshelfGridCellWidth(availableWidth, gridColumns)
+        val gridTitleHeight = bookshelfGridTitleHeight(
+            density = prefetchDensity,
+            lineHeight = typography.titleSmall.lineHeight,
+            maxLines = uiState.style.titleMaxLines,
+        )
+        // 网格封面几何单点解析（显示与预取共用）：可用高按固定 3 行反推
+        // 最大封面高，保证 3 行完整落在一页内；宽度不足时等比收窄居中
+        val gridGeometry = bookshelfGridGeometry(
+            availableWidth = availableWidth,
+            availableHeight = with(prefetchDensity) { shelfContentHeightPx.toDp() },
+            columns = gridColumns,
+            titleHeight = gridTitleHeight,
+        )
         // 发布给作用域外的面板（同 adjustPageSizeState 手法）
         resolvedGridColumns = gridColumns
         resolvedContentWidth = availableWidth
 
-        // 封面预取：当前页落定后预热下一页封面进内存缓存。加格宽/列表
-        // 行高键：列数/屏宽/字体缩放变化时按新尺寸重新预热
-        LaunchedEffect(selectedTab, coversReady, uiState.entries, uiState.isGridLayout, gridCellWidth, listCoverHeight) {
+        // 封面预取：当前页落定后预热下一页封面进内存缓存。加封面尺寸/
+        // 列表行高键：列数/可用高/字体缩放变化时按新尺寸重新预热
+        LaunchedEffect(
+            selectedTab, coversReady, uiState.entries, uiState.isGridLayout,
+            gridGeometry.coverWidth, gridGeometry.coverHeight, listCoverHeight,
+        ) {
             if (!coversReady || selectedTab != HomeTabs.BOOKSHELF ||
                 EInkEngineRegistry.globalSettings.useDefaultCover
             ) return@LaunchedEffect
             val activePager = if (uiState.isGridLayout) gridPager else listPager
-            // 与显示严格同源：网格用 bookshelfGridCellWidth、列表用
-            // bookshelfListRowHeight 的同一 Dp 值（coverTargetSizePx 单点
-            // 换算），预取键与显示键逐字节一致
+            // 与显示严格同源：网格用 bookshelfGridGeometry 的同一 Dp 值、
+            // 列表用 bookshelfListRowHeight（coverTargetSizePx 单点换算），
+            // 预取键与显示键逐字节一致
             val (coverWidthPx, coverHeightPx) = if (uiState.isGridLayout) {
-                coverTargetSizePx(
-                    gridCellWidth,
-                    gridCellWidth * (EInkCoverHeight / EInkCoverWidth),
-                    prefetchDensity
-                )
+                coverTargetSizePx(gridGeometry.coverWidth, gridGeometry.coverHeight, prefetchDensity)
             } else {
                 coverTargetSizePx(listCoverWidth, listCoverHeight, prefetchDensity)
             }
@@ -658,41 +678,49 @@ internal fun HomeRoute(
             },
             pageArrows = pageArrows,
             bookshelf = {
-                BookshelfScreen(
-                    state = uiState,
-                    gridCellWidth = gridCellWidth,
-                    gridColumns = gridColumns,
-                    listCoverWidth = listCoverWidth,
-                    listCoverHeight = listCoverHeight,
-                    onBookClick = { url ->
-                        if (manageMode) toggleBookSelection(url) else onBookClick(url)
-                    },
-                    onBookLongClick = { book ->
-                        if (manageMode) toggleBookSelection(book.bookUrl) else menuBook = book
-                    },
-                    selectionMode = manageMode,
-                    selectedBookUrls = selectedBookUrls,
-                    onGroupClick = { group ->
-                        if (!manageMode) viewModel.enterGroup(group.groupId)
-                    },
-                    onGroupLongClick = { group ->
-                        if (!manageMode) menuGroup = group
-                    },
-                    listState = listPager.listState,
-                    gridState = gridPager.gridState,
-                    onPageUp = pageUp,
-                    onPageDown = pageDown,
-                    emptyMessage = when {
-                        uiState.selectedScopeId != BookshelfGroupIds.ALL -> "此分组暂无书籍"
-                        uiState.selectedFilterId != BookshelfGroupIds.NONE -> "没有符合筛选的书籍"
-                        else -> "书架为空"
-                    },
-                    // 双 Tab 常驻组合：仅当前 Tab 的分页区注册音量键，
-                    // 隐藏分页区不得占住按键枢纽栈顶；驻留期间整层让位
-                    //（阅读页音量键翻页优先）
-                    inputEnabled = selectedTab == HomeTabs.BOOKSHELF && !covered,
-                    coversReady = coversReady,
-                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .onSizeChanged { shelfContentHeightPx = it.height }
+                ) {
+                    BookshelfScreen(
+                        state = uiState,
+                        gridCellWidth = gridCellWidth,
+                        gridColumns = gridColumns,
+                        gridCoverWidth = gridGeometry.coverWidth,
+                        gridCoverHeight = gridGeometry.coverHeight,
+                        listCoverWidth = listCoverWidth,
+                        listCoverHeight = listCoverHeight,
+                        onBookClick = { url ->
+                            if (manageMode) toggleBookSelection(url) else onBookClick(url)
+                        },
+                        onBookLongClick = { book ->
+                            if (manageMode) toggleBookSelection(book.bookUrl) else menuBook = book
+                        },
+                        selectionMode = manageMode,
+                        selectedBookUrls = selectedBookUrls,
+                        onGroupClick = { group ->
+                            if (!manageMode) viewModel.enterGroup(group.groupId)
+                        },
+                        onGroupLongClick = { group ->
+                            if (!manageMode) menuGroup = group
+                        },
+                        listState = listPager.listState,
+                        gridState = gridPager.gridState,
+                        onPageUp = pageUp,
+                        onPageDown = pageDown,
+                        emptyMessage = when {
+                            uiState.selectedScopeId != BookshelfGroupIds.ALL -> "此分组暂无书籍"
+                            uiState.selectedFilterId != BookshelfGroupIds.NONE -> "没有符合筛选的书籍"
+                            else -> "书架为空"
+                        },
+                        // 双 Tab 常驻组合：仅当前 Tab 的分页区注册音量键，
+                        // 隐藏分页区不得占住按键枢纽栈顶；驻留期间整层让位
+                        //（阅读页音量键翻页优先）
+                        inputEnabled = selectedTab == HomeTabs.BOOKSHELF && !covered,
+                        coversReady = coversReady,
+                    )
+                }
             },
             mine = {
                 MineScreen(
@@ -973,7 +1001,6 @@ internal fun HomeScreen(
     val tabs = HomeTabs.available(EInkEngineRegistry.exploreEngine != null, EInkEngineRegistry.rssEngine != null)
     val navigation: @Composable (@Composable () -> Unit) -> Unit = { arrows ->
         EInkOperationBar(
-            distributeTabs = true,
             tabs = tabs.map { index ->
                 val label = HomeTabLabels[index]
                 val (iconRes, selectedIconRes) = HomeTabIcons[index]

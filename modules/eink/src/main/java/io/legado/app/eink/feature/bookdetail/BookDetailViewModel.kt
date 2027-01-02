@@ -5,11 +5,13 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.legado.app.eink.R
 import io.legado.app.eink.arch.UserMessage
+import io.legado.app.eink.contract.BookCoverOptionUiModel
 import io.legado.app.eink.contract.BookDetailPrefetchResult
 import io.legado.app.eink.contract.BookDetailUiModel
 import io.legado.app.eink.contract.BookHandle
 import io.legado.app.eink.contract.EInkEngineRegistry
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -26,6 +28,11 @@ data class BookDetailUiState(
     val book: BookDetailUiModel? = null,
     val isLoading: Boolean = true,
     val isInBookshelf: Boolean = false,
+    val isRefreshing: Boolean = false,
+    val showCoverPicker: Boolean = false,
+    val coverOptions: List<BookCoverOptionUiModel> = emptyList(),
+    val coverSearching: Boolean = false,
+    val coverApplying: Boolean = false,
 ) {
     /** 未找到书籍且不在加载中 */
     val isEmpty: Boolean get() = book == null && !isLoading
@@ -58,6 +65,7 @@ class BookDetailViewModel(application: Application) : AndroidViewModel(applicati
 
     private var loadedKey: String? = null
     private var bookHandle: BookHandle? = null
+    private var coverSearchJob: Job? = null
 
     init {
         // 换源成功后跟随刷新：换源会删除旧记录并以新 bookUrl 重建（阅读
@@ -98,7 +106,8 @@ class BookDetailViewModel(application: Application) : AndroidViewModel(applicati
             return
         }
         loadedKey = key
-        _uiState.update { it.copy(isLoading = true, book = null) }
+        cancelCoverSearch()
+        _uiState.update { it.copy(isLoading = true, book = null, showCoverPicker = false) }
         viewModelScope.launch {
             val found = engine.findBook(name, author, bookUrl)
             if (found == null) {
@@ -161,5 +170,92 @@ class BookDetailViewModel(application: Application) : AndroidViewModel(applicati
                 _messages.emit(UserMessage.from(R.string.eink_operation_failed))
             }
         }
+    }
+
+    /** 刷新书籍详情（重新拉取书源详情并落库）。 */
+    fun refreshDetail() {
+        val handle = bookHandle ?: return
+        if (_uiState.value.isRefreshing) return
+        _uiState.update { it.copy(isRefreshing = true) }
+        viewModelScope.launch {
+            val result = engine.refreshDetail(handle, _uiState.value.isInBookshelf)
+            if (result is BookDetailPrefetchResult.Updated) {
+                bookHandle = result.handle
+                _uiState.update { it.copy(book = result.model, isRefreshing = false) }
+                _messages.emit(UserMessage.from(R.string.eink_detail_refresh_success))
+            } else {
+                _uiState.update { it.copy(isRefreshing = false) }
+                _messages.emit(UserMessage.from(R.string.eink_detail_refresh_failed))
+            }
+        }
+    }
+
+    /** 打开切换封面弹层：先展示缓存候选，再后台补一轮在线封面搜索。 */
+    fun openCoverPicker() {
+        val handle = bookHandle ?: return
+        cancelCoverSearch()
+        _uiState.update {
+            it.copy(showCoverPicker = true, coverOptions = emptyList(), coverSearching = true)
+        }
+        coverSearchJob = viewModelScope.launch {
+            val cached = runCatching { engine.coverCandidates(handle, searchOnline = false) }
+                .getOrDefault(emptyList())
+            _uiState.update { it.copy(coverOptions = cached) }
+            val searched = runCatching { engine.coverCandidates(handle, searchOnline = true) }
+                .getOrDefault(cached)
+            _uiState.update { it.copy(coverOptions = searched, coverSearching = false) }
+        }
+    }
+
+    /** 只补搜在线封面（弹层内按钮）。 */
+    fun searchOnlineCovers() {
+        val handle = bookHandle ?: return
+        if (_uiState.value.coverSearching) return
+        cancelCoverSearch()
+        _uiState.update { it.copy(coverSearching = true) }
+        coverSearchJob = viewModelScope.launch {
+            val searched = runCatching { engine.coverCandidates(handle, searchOnline = true) }
+                .getOrNull()
+            _uiState.update {
+                it.copy(
+                    coverOptions = searched ?: it.coverOptions,
+                    coverSearching = false,
+                )
+            }
+        }
+    }
+
+    fun closeCoverPicker() {
+        cancelCoverSearch()
+        _uiState.update { it.copy(showCoverPicker = false, coverSearching = false) }
+    }
+
+    /** 应用所选封面。 */
+    fun applyCover(option: BookCoverOptionUiModel) {
+        val handle = bookHandle ?: return
+        if (_uiState.value.coverApplying) return
+        _uiState.update { it.copy(coverApplying = true) }
+        viewModelScope.launch {
+            val result = engine.applyCover(handle, option)
+            if (result is BookDetailPrefetchResult.Updated) {
+                bookHandle = result.handle
+                _uiState.update {
+                    it.copy(
+                        book = result.model,
+                        showCoverPicker = false,
+                        coverApplying = false,
+                    )
+                }
+                _messages.emit(UserMessage.from(R.string.eink_cover_applied))
+            } else {
+                _uiState.update { it.copy(coverApplying = false) }
+                _messages.emit(UserMessage.from(R.string.eink_cover_apply_failed))
+            }
+        }
+    }
+
+    private fun cancelCoverSearch() {
+        coverSearchJob?.cancel()
+        coverSearchJob = null
     }
 }

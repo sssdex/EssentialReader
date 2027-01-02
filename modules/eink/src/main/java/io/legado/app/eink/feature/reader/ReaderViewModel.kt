@@ -806,6 +806,18 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application),
         }
     }
 
+    /**
+     * 刷新本书：清全书正文缓存并重拉目录，再重载当前章（坏源预加载导致的
+     * 整批失效章节一次清掉，不用逐章点刷新）。
+     */
+    fun refreshBook() {
+        if (engine.sessionBook == null) return
+        _uiState.update { it.copy(isLoading = true, page = null, error = null) }
+        viewModelScope.launch(Dispatchers.IO) {
+            engine.refreshBook()
+        }
+    }
+
     /** 已自动重试过的失败位置（bookUrl to chapterIndex），同位置只自动重试一次。 */
     private var autoRetriedFailure: Pair<String, Int>? = null
 

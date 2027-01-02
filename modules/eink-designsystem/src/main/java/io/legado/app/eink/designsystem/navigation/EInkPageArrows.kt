@@ -41,7 +41,7 @@ fun EInkPageArrows(
     onPageDown: () -> Unit,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
-    vertical: Boolean = false,
+    vertical: Boolean = true,
 ) {
     val scheme = EInkTheme.colorScheme
     val touchTarget = if (compact) CompactArrowTouchTarget else ArrowTouchTarget

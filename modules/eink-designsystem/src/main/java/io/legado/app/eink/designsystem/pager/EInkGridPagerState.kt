@@ -33,10 +33,13 @@ import kotlinx.coroutines.flow.first
  * 配合 LazyVerticalGrid `userScrollEnabled = false` + [EInkPageSwipe] 使用。
  */
 @Stable
-class EInkGridPagerState(val gridState: LazyGridState) : EInkPageController {
+class EInkGridPagerState(
+    val gridState: LazyGridState,
+    private val fixedPageItemCount: Int = 0,
+) : EInkPageController {
 
-    /** 一页完整展示的项数（完整行数 × 列数，首次布局实测后固定）。 */
-    override var pageItemCount: Int by mutableIntStateOf(0)
+    /** 一页展示的项数（固定页模式取构造值，否则首次布局实测后固定）。 */
+    override var pageItemCount: Int by mutableIntStateOf(fixedPageItemCount.coerceAtLeast(0))
         private set
 
     /** 当前页首项下标（等差序列：0, k, 2k, ...，k 为 [pageItemCount]）。 */
@@ -47,6 +50,7 @@ class EInkGridPagerState(val gridState: LazyGridState) : EInkPageController {
      * 首次布局后测量一页的项数：统计第一页完整展示的行数与首行列数。
      */
     internal suspend fun measureOnFirstLayout() {
+        if (fixedPageItemCount > 0) return
         if (pageItemCount > 0) return
         val layoutFlow = snapshotFlow { gridState.layoutInfo }
             .filter { it.visibleItemsInfo.isNotEmpty() }
@@ -99,7 +103,7 @@ class EInkGridPagerState(val gridState: LazyGridState) : EInkPageController {
      */
     internal fun restorePaging(pageStart: Int, pageItemCount: Int) {
         this.pageStart = pageStart
-        this.pageItemCount = pageItemCount
+        this.pageItemCount = if (fixedPageItemCount > 0) fixedPageItemCount else pageItemCount
     }
 
     /**
@@ -153,19 +157,24 @@ class EInkGridPagerState(val gridState: LazyGridState) : EInkPageController {
  * `inputs` 传几何键（如 orientation），变化后分页状态重建、页首回第一页。
  */
 @Composable
-fun rememberEInkGridPagerState(vararg inputs: Any?): EInkGridPagerState {
+fun rememberEInkGridPagerState(
+    vararg inputs: Any?,
+    fixedPageItemCount: Int = 0,
+): EInkGridPagerState {
     val gridState = rememberLazyGridState()
-    val saver = remember(gridState) {
+    val saver = remember(gridState, fixedPageItemCount) {
         Saver<EInkGridPagerState, List<Any>>(
             save = { listOf(it.pageStart, it.pageItemCount) },
             restore = { values ->
-                EInkGridPagerState(gridState).apply {
+                EInkGridPagerState(gridState, fixedPageItemCount).apply {
                     restorePaging(values[0] as Int, values[1] as Int)
                 }
             }
         )
     }
-    val state = rememberSaveable(*inputs, saver = saver) { EInkGridPagerState(gridState) }
+    val state = rememberSaveable(fixedPageItemCount, *inputs, saver = saver) {
+        EInkGridPagerState(gridState, fixedPageItemCount)
+    }
     LaunchedEffect(state) { state.measureOnFirstLayout() }
     return state
 }

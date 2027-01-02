@@ -18,6 +18,17 @@ class EInkGridPagerStateTest {
         EInkGridPagerState(LazyGridState()).apply { restorePaging(pageStart, pageItemCount) }
 
     @Test
+    fun `固定页项数模式不依赖实测直接可翻页`() = runTest {
+        val fixed = EInkGridPagerState(LazyGridState(), fixedPageItemCount = 12)
+        assertEquals(12, fixed.pageItemCount)
+        assertTrue(fixed.canPageDown(totalItems = 13))
+        fixed.pageDown(totalItems = 30)
+        assertEquals(12, fixed.pageStart)
+        fixed.measureOnFirstLayout()
+        assertEquals(12, fixed.pageItemCount)
+    }
+
+    @Test
     fun `翻页可用性按页项数判定`() = runTest {
         val state = state(pageStart = 0, pageItemCount = 12)
         assertFalse(state.canPageUp())

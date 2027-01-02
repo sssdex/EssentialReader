@@ -1034,7 +1034,7 @@ fun ReaderRoute(
                 viewModel.hideControls()
                 onOpenBookSearch(uiState.bookUrl.ifEmpty { bookUrl })
             },
-            onRefresh = viewModel::refreshChapter,
+            onRefresh = viewModel::refreshBook,
             onOpenCachePanel = { panel = ReaderPanel.CACHE },
             onTogglePageBookmark = onPageBookmarkToggle,
             onOpenSourceMenu = { showSourceMenu = true },

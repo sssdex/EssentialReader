@@ -19,6 +19,9 @@ class LocalBookImportUiLogicTest {
         assertTrue(isSupportedLocalBookFile("book.mobi"))
         assertTrue(isSupportedLocalBookFile("book.azw3"))
         assertTrue(isSupportedLocalBookFile("book.umd"))
+        assertTrue(isSupportedLocalBookFile("novel.fb2"))
+        assertTrue(isSupportedLocalBookFile("page.html"))
+        assertTrue(isSupportedLocalBookFile("doc.docx"))
     }
 
     @Test

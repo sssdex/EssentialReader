@@ -93,4 +93,32 @@ interface BookDetailEngine {
 
     /** 将书籍移出书架（退回隐藏行，不物理删除）。返回是否成功。 */
     suspend fun removeFromBookshelf(handle: BookHandle): Boolean
+
+    /**
+     * 切换封面并持久化（已入库时写回书籍记录）。
+     *
+     * @return 更新后的句柄与展示模型；失败/非法候选返回 null。
+     */
+    suspend fun applyCover(
+        handle: BookHandle,
+        option: BookCoverOptionUiModel,
+    ): BookDetailPrefetchResult?
+
+    /**
+     * 读取切换封面候选：默认封面、书源封面、在线封面候选。
+     * [searchOnline] 为 true 时对启用书源补搜一轮并落库（书源搜索结果缓存）。
+     */
+    suspend fun coverCandidates(
+        handle: BookHandle,
+        searchOnline: Boolean,
+    ): List<BookCoverOptionUiModel>
+
+    /**
+     * 刷新书籍详情：重新拉取书源详情（简介/分类/字数/封面等）并落库。
+     * 失败返回 null（不改动原记录）。
+     */
+    suspend fun refreshDetail(
+        handle: BookHandle,
+        inShelf: Boolean,
+    ): BookDetailPrefetchResult?
 }

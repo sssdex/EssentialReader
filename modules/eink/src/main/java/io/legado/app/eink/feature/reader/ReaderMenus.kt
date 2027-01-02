@@ -141,12 +141,12 @@ internal fun ReaderTopBar(
                 enabled = !state.isLocalBook,
                 onClick = onChangeSource,
             )
-            // 「刷新」= 当前章正文清缓存重载（内容损坏排障用），不是目录
-            // 追更检查——后者由进书自动触发 refreshToc（静默无反馈，限频
-            // 规格见契约 KDoc），模块侧无对应菜单动作
+            // 「刷新」= 整书刷新：清全书正文缓存 + 重拉目录 + 重载当前章
+            // （坏源预加载导致的批量失效章节一次清掉）；目录追更检查仍由
+            // 进书自动触发 refreshToc（静默无反馈，限频规格见契约 KDoc）
             EInkOperationBarIcon(
                 icon = painterResource(R.drawable.eink_ic_refresh_black_24dp),
-                contentDescription = "刷新本章",
+                contentDescription = "刷新本书",
                 label = "刷新",
                 onClick = onRefresh,
             )

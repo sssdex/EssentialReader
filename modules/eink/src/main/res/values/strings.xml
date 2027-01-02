@@ -31,4 +31,8 @@
     <string name="eink_tip_progress">进度</string>
     <string name="eink_tip_detail">详细</string>
     <string name="eink_landscape_spread">横屏双页</string>
+    <string name="eink_detail_refresh_success">已刷新书籍详情</string>
+    <string name="eink_detail_refresh_failed">刷新失败</string>
+    <string name="eink_cover_applied">已切换封面</string>
+    <string name="eink_cover_apply_failed">切换封面失败</string>
 </resources>

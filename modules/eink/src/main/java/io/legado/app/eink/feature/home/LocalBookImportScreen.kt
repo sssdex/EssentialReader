@@ -126,7 +126,7 @@ fun LocalBookImportRoute(onBack: () -> Unit) {
                 .padding(EInkSpacing.m),
         ) {
             EInkText(
-                text = "支持 TXT、EPUB、UMD、PDF、MOBI、AZW3、MD 等格式（以及含书籍的 zip/cbz/rar/7z 压缩包）。导入后书籍会出现在书架，可直接阅读。",
+                text = "支持 TXT、EPUB、UMD、PDF、MOBI、AZW3、MD、FB2、HTML、DOCX 等格式（以及含书籍的 zip/cbz/rar/7z 压缩包）。导入后书籍会出现在书架，可直接阅读。",
                 style = EInkTheme.typography.bodyMedium,
                 color = EInkTheme.colorScheme.onSurfaceVariant,
             )
@@ -136,7 +136,9 @@ fun LocalBookImportRoute(onBack: () -> Unit) {
                 onClick = {
                     filePicker.launch(
                         arrayOf(
-                            "text/plain", "text/markdown", "application/epub+zip", "application/pdf",
+                            "text/plain", "text/markdown", "text/html", "application/xhtml+xml",
+                            "application/x-fictionbook+xml", "application/epub+zip", "application/pdf",
+                            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                             "application/x-mobipocket-ebook", "application/vnd.amazon.ebook",
                             "application/zip", "application/x-rar-compressed",
                             "application/x-7z-compressed", "application/octet-stream",
@@ -186,7 +188,7 @@ private fun queryDisplayName(context: Context, uri: Uri): String? = runCatching 
 
 /** 支持的本地书籍/压缩包扩展名（与宿主导入链路 `AppPattern.bookFileRegex` 口径一致并含压缩包）。 */
 internal val SUPPORTED_LOCAL_BOOK_REGEX = Regex(
-    ".*\\.(txt|epub|umd|pdf|mobi|azw3|azw|md|markdown|zip|cbz|rar|7z)$",
+    ".*\\.(txt|epub|umd|pdf|mobi|azw3|azw|md|markdown|fb2|html|htm|xhtml|docx|zip|cbz|rar|7z)$",
     RegexOption.IGNORE_CASE,
 )
 

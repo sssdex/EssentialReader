@@ -67,7 +67,9 @@ fun ExploreRoute(
     }
     val sources by remember(engine) { engine.sources() }.collectAsStateWithLifecycle(initialValue = emptyList())
     val scope = rememberCoroutineScope()
-    var sourceUrl by remember { mutableStateOf<String?>(null) }
+    var sourceUrl by remember {
+        mutableStateOf(engine.selectedSourceUrl?.takeIf { it.isNotBlank() })
+    }
     var kinds by remember { mutableStateOf<List<ExploreKindUiModel>>(emptyList()) }
     var kind by remember { mutableStateOf<ExploreKindUiModel?>(null) }
     var page by remember { mutableIntStateOf(1) }
@@ -77,20 +79,30 @@ fun ExploreRoute(
     var showPicker by remember { mutableStateOf(false) }
 
     LaunchedEffect(sources) {
-        if (sourceUrl == null && sources.isNotEmpty()) sourceUrl = sources.first().url
+        if (sources.isEmpty()) return@LaunchedEffect
+        val current = sourceUrl
+        if (current == null || sources.none { it.url == current }) {
+            val fallback = sources.first().url
+            sourceUrl = fallback
+            engine.selectSource(fallback)
+        }
     }
     LaunchedEffect(sourceUrl) {
-        val url = sourceUrl ?: return@LaunchedEffect
+        val url = sourceUrl?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
         kinds = emptyList(); kind = null; books = emptyList(); page = 1
         loading = true; status = "正在加载分类…"
-        runCatching { engine.kinds(url) }
-            .onSuccess { list ->
-                kinds = list
-                kind = list.firstOrNull()
-                status = if (list.isEmpty()) "该书源没有发现分类" else "共 ${list.size} 个分类"
-            }
-            .onFailure { if (it is CancellationException) throw it else status = "加载分类失败：${it.localizedMessage ?: "未知错误"}" }
-        loading = false
+        try {
+            val list = engine.kinds(url).orEmpty()
+            kinds = list
+            kind = list.firstOrNull()
+            status = if (list.isEmpty()) "该书源没有发现分类" else "共 ${list.size} 个分类"
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            status = "加载分类失败：${e.localizedMessage ?: "未知错误"}"
+        } finally {
+            loading = false
+        }
     }
     LaunchedEffect(sourceUrl, kind, page) {
         val url = sourceUrl ?: return@LaunchedEffect
@@ -238,6 +250,7 @@ fun ExploreRoute(
                         onClick = {
                             if (sourceUrl != item.url) {
                                 sourceUrl = item.url
+                                engine.selectSource(item.url)
                                 page = 1
                             }
                             showPicker = false

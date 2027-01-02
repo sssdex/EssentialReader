@@ -75,6 +75,48 @@ internal fun bookshelfGridCellWidth(availableWidth: Dp, columns: Int): Dp {
     return (availableWidth - EInkSpacing.m * 2 - EInkSpacing.m * (columns - 1)) / columns
 }
 
+/** 书架网格每页固定行数：3 行 × 当前列数（竖屏 4 列 = 12 项）一页。 */
+internal const val BOOKSHELF_GRID_ROWS_PER_PAGE = 3
+
+/** 书架网格几何：列格宽 + 封面绘制尺寸（显示与预取共用）。 */
+internal data class BookshelfGridGeometry(
+    val cellWidth: Dp,
+    val coverWidth: Dp,
+    val coverHeight: Dp,
+)
+
+/**
+ * 网格封面几何单点解析：可用高按固定 [rows] 行反推每行可用高，
+ * 再扣掉标题区（标题最小高 + 顶部间距）得到最大封面高；取自然宽高比
+ * 高度与最大高的较小值，宽度按 66:90 等比。
+ *
+ * 可用高未测量（<= 0）时回退自然尺寸。三行完整落在视口内，页项数
+ * 固定为 `列数 × 行数`，不再依赖 LazyGrid 的完整行实测。
+ */
+internal fun bookshelfGridGeometry(
+    availableWidth: Dp,
+    availableHeight: Dp,
+    columns: Int,
+    titleHeight: Dp,
+    rows: Int = BOOKSHELF_GRID_ROWS_PER_PAGE,
+): BookshelfGridGeometry {
+    val cellWidth = bookshelfGridCellWidth(availableWidth, columns)
+    val naturalCoverHeight = cellWidth * (EInkCoverHeight / EInkCoverWidth)
+    val rowCount = rows.coerceAtLeast(1)
+    if (availableHeight <= 0.dp) {
+        return BookshelfGridGeometry(cellWidth, cellWidth, naturalCoverHeight)
+    }
+    // contentPadding vertical = EInkSpacing.s × 2；行间距 = EInkSpacing.m × (rows - 1)
+    val usableHeight = availableHeight -
+        EInkSpacing.s * 2f -
+        EInkSpacing.m * (rowCount - 1).toFloat()
+    val maxCoverHeight = (usableHeight / rowCount.toFloat() - titleHeight - EInkSpacing.xs)
+        .coerceAtLeast(0.dp)
+    val coverHeight = minOf(naturalCoverHeight, maxCoverHeight)
+    val coverWidth = coverHeight * (EInkCoverWidth / EInkCoverHeight)
+    return BookshelfGridGeometry(cellWidth, coverWidth, coverHeight)
+}
+
 /**
  * 方向间列数同步（面板提交的双键落库，[BookshelfStyle.gridColumns]/
  * [BookshelfStyle.landscapeGridColumns] 的联动规则）：当前形态选定
@@ -196,6 +238,8 @@ fun BookshelfScreen(
     gridCellWidth: Dp,
     gridColumns: Int,
     listCoverWidth: Dp,
+    gridCoverWidth: Dp = gridCellWidth,
+    gridCoverHeight: Dp = gridCellWidth * (EInkCoverHeight / EInkCoverWidth),
     listCoverHeight: Dp,
     onBookClick: (String) -> Unit,
     onBookLongClick: (BookshelfItemUiModel) -> Unit,
@@ -234,6 +278,8 @@ fun BookshelfScreen(
                 style = state.style,
                 gridCellWidth = gridCellWidth,
                 gridColumns = gridColumns,
+                gridCoverWidth = gridCoverWidth,
+                gridCoverHeight = gridCoverHeight,
                 onBookClick = onBookClick,
                 onBookLongClick = onBookLongClick,
                 selectionMode = selectionMode,
@@ -346,6 +392,8 @@ private fun BookGrid(
     style: BookshelfStyle,
     gridCellWidth: Dp,
     gridColumns: Int,
+    gridCoverWidth: Dp,
+    gridCoverHeight: Dp,
     onBookClick: (String) -> Unit,
     onBookLongClick: (BookshelfItemUiModel) -> Unit,
     selectionMode: Boolean,
@@ -384,6 +432,8 @@ private fun BookGrid(
                     book = entry.book,
                     style = style,
                     gridCellWidth = gridCellWidth,
+                    coverWidth = gridCoverWidth,
+                    coverHeight = gridCoverHeight,
                     isUpdating = updatingBookUrls.contains(entry.book.bookUrl),
                     onBookClick = onBookClick,
                     onBookLongClick = onBookLongClick,
@@ -394,6 +444,8 @@ private fun BookGrid(
                     group = entry,
                     style = style,
                     gridCellWidth = gridCellWidth,
+                    coverWidth = gridCoverWidth,
+                    coverHeight = gridCoverHeight,
                     onGroupClick = onGroupClick,
                     onGroupLongClick = onGroupLongClick,
                 )
@@ -416,6 +468,8 @@ private fun BookGridItem(
     book: BookshelfItemUiModel,
     style: BookshelfStyle,
     gridCellWidth: Dp,
+    coverWidth: Dp,
+    coverHeight: Dp,
     isUpdating: Boolean,
     onBookClick: (String) -> Unit,
     onBookLongClick: (BookshelfItemUiModel) -> Unit,
@@ -423,7 +477,6 @@ private fun BookGridItem(
     selectedBookUrls: Set<String> = emptySet()
 ) {
     val unreadCount = book.unreadCount
-    val gridCoverHeight = gridCellWidth * (EInkCoverHeight / EInkCoverWidth)
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -432,15 +485,16 @@ private fun BookGridItem(
                 onLongClick = { onBookLongClick(book) }
             )
     ) {
-        // 封面占满格宽，按 View 版封面 66:90 比例定高。解码尺寸用格宽公式
-        // （bookshelfGridCellWidth 的同一 Dp 值）推导而非逐项
-        // BoxWithConstraints 实测（子组合在弱 SoC 上拖慢整页翻帧）：格宽
-        // 与列数由宿主单点解析，解码尺寸与显示、预取逐字节一致，墨水屏
-        // 灰阶下无重采样痕迹
+        // 封面在列格内水平居中，尺寸由 HomeRoute 单点解析（固定 3 行一页
+        // 反推的高度上限，宽度按 66:90 等比），显示与预取共用同一 Dp 值
+        Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center,
+        ) {
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(EInkCoverWidth / EInkCoverHeight)
+                .width(coverWidth)
+                .height(coverHeight)
         ) {
             // 阅读进度计数标（白底，组卡计数标同款；2026-12-31 定稿首发
             // 形态，宿主样式开关门控）：实际渲染出真实封面 → 右下角；占位
@@ -455,8 +509,8 @@ private fun BookGridItem(
                 author = book.displayAuthor,
                 sourceOrigin = book.origin,
                 modifier = Modifier.fillMaxSize(),
-                width = gridCellWidth,
-                height = gridCoverHeight,
+                width = coverWidth,
+                height = coverHeight,
                 overlay = { showingPlaceholder ->
                     if (style.showReadProgress) {
                         book.progressPercent?.let { percent ->
@@ -490,6 +544,7 @@ private fun BookGridItem(
                         .padding(EInkSpacing.xs)
                 )
             }
+        }
         }
 
         val titleStyle = EInkTheme.typography.titleSmall.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
@@ -731,6 +786,8 @@ private fun GroupGridItem(
     group: BookshelfShelfEntryUiModel.Group,
     style: BookshelfStyle,
     gridCellWidth: Dp,
+    coverWidth: Dp,
+    coverHeight: Dp,
     onGroupClick: (BookshelfShelfEntryUiModel.Group) -> Unit,
     onGroupLongClick: (BookshelfShelfEntryUiModel.Group) -> Unit,
 ) {
@@ -742,12 +799,14 @@ private fun GroupGridItem(
                 onLongClick = { onGroupLongClick(group) },
             )
     ) {
-        GroupCollageTile(
-            covers = group.covers,
-            bookCount = group.bookCount,
-            tileWidth = gridCellWidth,
-            tileHeight = gridCellWidth * (EInkCoverHeight / EInkCoverWidth),
-        )
+        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            GroupCollageTile(
+                covers = group.covers,
+                bookCount = group.bookCount,
+                tileWidth = coverWidth,
+                tileHeight = coverHeight,
+            )
+        }
         // 组名行数限制与书籍条目一致：宿主标题最大行数（1..5），
         // 最小高同 bookshelfGridTitleHeight 保证同行各列等高
         val titleStyle = EInkTheme.typography.titleSmall.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)

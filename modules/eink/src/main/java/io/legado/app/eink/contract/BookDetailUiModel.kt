@@ -48,6 +48,42 @@ data class BookDetailUiModel(
 
     /** 书源 origin 标识。 */
     val origin: String,
+
+    /** 字数文本（书源提供，null/空 = 无）。 */
+    val wordCount: String? = null,
+
+    /** 书籍分类标签（用户自定义 + 书源分类，映射期去重）。 */
+    val kindLabels: List<String> = emptyList(),
+
+    /** 所属用户分组名（无分组为空）。 */
+    val groupNames: List<String> = emptyList(),
+
+    /** 目录总章节数（0 = 未知）。 */
+    val totalChapterNum: Int = 0,
+
+    /** 当前阅读进度：章节下标（0 起）与页内位置。 */
+    val durChapterIndex: Int = 0,
+    val durChapterPos: Int = 0,
+
+    /** 当前是否使用自定义封面（用户改过封面）。 */
+    val coverIsCustom: Boolean = false,
+)
+
+/** 封面候选来源类别。 */
+enum class BookCoverKind { DEFAULT, SOURCE, ONLINE }
+
+/**
+ * 切换封面弹层候选项。
+ *
+ * - [BookCoverKind.DEFAULT]：默认占位封面（文字封面）
+ * - [BookCoverKind.SOURCE]：书源自带封面
+ * - [BookCoverKind.ONLINE]：在线封面候选（其他书源搜索到的封面图）
+ */
+data class BookCoverOptionUiModel(
+    val key: String,
+    val label: String,
+    val coverUrl: String?,
+    val kind: BookCoverKind,
 )
 
 /**

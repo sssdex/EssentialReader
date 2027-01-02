@@ -551,6 +551,16 @@ interface ReaderEngine {
     suspend fun refreshCurrentChapter()
 
     /**
+     * 整书刷新：清理本书全部正文缓存（坏源预加载的失效章节一并清掉），
+     * 重新拉取详情与目录，并重载当前章（恢复阅读中会重新预加载后续章）。
+     *
+     * 默认实现退回 [refreshCurrentChapter]（旧宿主仅支持单章刷新语义）。
+     */
+    suspend fun refreshBook() {
+        refreshCurrentChapter()
+    }
+
+    /**
      * 启动章节缓存下载（当前章起向后 [count] 章；[cacheAll] 为全本）。
      * 结果经 [StartCacheResult] 返回（0.8.0 起以显式分支取代三态 Boolean?）。
      */
