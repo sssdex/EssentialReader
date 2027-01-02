@@ -45,7 +45,10 @@ import kotlinx.coroutines.launch
 
 /** 订阅源（RSS）页：选源 → 分类 → 文章列表 → 正文。 */
 @Composable
-fun RssRoute(onBack: (() -> Unit)?) {
+fun RssRoute(
+    onBack: (() -> Unit)?,
+    bottomBar: (@Composable (Boolean, Boolean, () -> Unit, () -> Unit) -> Unit)? = null,
+) {
     val engine = EInkEngineRegistry.rssEngine
     if (engine == null) {
         Box(
@@ -182,6 +185,7 @@ fun RssRoute(onBack: (() -> Unit)?) {
                     )
                 }
             }
+            bottomBar?.invoke(false, false, {}, {})
         }
         return
     }
@@ -255,33 +259,42 @@ fun RssRoute(onBack: (() -> Unit)?) {
                 }
             }
         }
-        EInkHorizontalDivider()
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = EInkSpacing.s, vertical = EInkSpacing.xs),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(EInkSpacing.xs),
-        ) {
-            EInkButton(
-                text = "上一页",
-                onClick = { if (page > 1) page -= 1 },
-                enabled = page > 1 && !loading,
-                bordered = true,
-                height = 36.dp,
-                modifier = Modifier.weight(1f),
+        if (bottomBar != null) {
+            bottomBar(
+                page > 1 && !loading,
+                articles.isNotEmpty() && !loading && !refreshing,
+                { if (page > 1) page -= 1 },
+                { page += 1 },
             )
-            EInkText(
-                text = "#$page",
-                style = EInkTheme.typography.bodyMedium,
-                modifier = Modifier.padding(horizontal = EInkSpacing.s),
-            )
-            EInkButton(
-                text = "下一页",
-                onClick = { page += 1 },
-                enabled = articles.isNotEmpty() && !loading && !refreshing,
-                bordered = true,
-                height = 36.dp,
-                modifier = Modifier.weight(1f),
-            )
+        } else {
+            EInkHorizontalDivider()
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = EInkSpacing.s, vertical = EInkSpacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(EInkSpacing.xs),
+            ) {
+                EInkButton(
+                    text = "上一页",
+                    onClick = { if (page > 1) page -= 1 },
+                    enabled = page > 1 && !loading,
+                    bordered = true,
+                    height = 36.dp,
+                    modifier = Modifier.weight(1f),
+                )
+                EInkText(
+                    text = "#$page",
+                    style = EInkTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(horizontal = EInkSpacing.s),
+                )
+                EInkButton(
+                    text = "下一页",
+                    onClick = { page += 1 },
+                    enabled = articles.isNotEmpty() && !loading && !refreshing,
+                    bordered = true,
+                    height = 36.dp,
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
     }
 

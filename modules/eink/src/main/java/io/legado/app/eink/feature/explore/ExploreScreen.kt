@@ -49,6 +49,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 fun ExploreRoute(
     onBack: (() -> Unit)?,
     onOpenBook: (ExploreBookUiModel) -> Unit = {},
+    bottomBar: (@Composable (Boolean, Boolean, () -> Unit, () -> Unit) -> Unit)? = null,
 ) {
     val engine = EInkEngineRegistry.exploreEngine
     if (engine == null) {
@@ -178,33 +179,42 @@ fun ExploreRoute(
                 }
             }
         }
-        EInkHorizontalDivider()
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = EInkSpacing.s, vertical = EInkSpacing.xs),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(EInkSpacing.xs),
-        ) {
-            EInkButton(
-                text = "上一页",
-                onClick = { if (page > 1) page -= 1 },
-                enabled = page > 1 && !loading,
-                bordered = true,
-                height = 36.dp,
-                modifier = Modifier.weight(1f),
+        if (bottomBar != null) {
+            bottomBar(
+                page > 1 && !loading,
+                books.isNotEmpty() && !loading,
+                { if (page > 1) page -= 1 },
+                { page += 1 },
             )
-            EInkText(
-                text = "#$page",
-                style = EInkTheme.typography.bodyMedium,
-                modifier = Modifier.padding(horizontal = EInkSpacing.s),
-            )
-            EInkButton(
-                text = "下一页",
-                onClick = { page += 1 },
-                enabled = books.isNotEmpty() && !loading,
-                bordered = true,
-                height = 36.dp,
-                modifier = Modifier.weight(1f),
-            )
+        } else {
+            EInkHorizontalDivider()
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = EInkSpacing.s, vertical = EInkSpacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(EInkSpacing.xs),
+            ) {
+                EInkButton(
+                    text = "上一页",
+                    onClick = { if (page > 1) page -= 1 },
+                    enabled = page > 1 && !loading,
+                    bordered = true,
+                    height = 36.dp,
+                    modifier = Modifier.weight(1f),
+                )
+                EInkText(
+                    text = "#$page",
+                    style = EInkTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(horizontal = EInkSpacing.s),
+                )
+                EInkButton(
+                    text = "下一页",
+                    onClick = { page += 1 },
+                    enabled = books.isNotEmpty() && !loading,
+                    bordered = true,
+                    height = 36.dp,
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
     }
 

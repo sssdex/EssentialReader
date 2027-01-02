@@ -971,6 +971,29 @@ internal fun HomeScreen(
 ) {
     val feed = selectedTab == HomeTabs.EXPLORE || selectedTab == HomeTabs.RSS
     val tabs = HomeTabs.available(EInkEngineRegistry.exploreEngine != null, EInkEngineRegistry.rssEngine != null)
+    val navigation: @Composable (@Composable () -> Unit) -> Unit = { arrows ->
+        EInkOperationBar(
+            distributeTabs = true,
+            tabs = tabs.map { index ->
+                val label = HomeTabLabels[index]
+                val (iconRes, selectedIconRes) = HomeTabIcons[index]
+                EInkOperationTab(
+                    icon = painterResource(iconRes),
+                    selectedIcon = painterResource(selectedIconRes),
+                    contentDescription = label,
+                    label = label,
+                )
+            },
+            selectedTabIndex = tabs.indexOf(selectedTab),
+            onTabSelect = { onSelectTab(tabs[it]) },
+            pageArrows = arrows
+        )
+    }
+    val feedBar: @Composable (Boolean, Boolean, () -> Unit, () -> Unit) -> Unit = { prev, next, up, down ->
+        navigation {
+            EInkPageArrows(pageUpEnabled = prev, pageDownEnabled = next, onPageUp = up, onPageDown = down)
+        }
+    }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -1012,8 +1035,8 @@ internal fun HomeScreen(
                 HomePane(visible = selectedTab == HomeTabs.MINE) { mine() }
             }
             when (selectedTab) {
-                HomeTabs.EXPLORE -> ExploreRoute(onBack = null, onOpenBook = onExploreBook)
-                HomeTabs.RSS -> RssRoute(onBack = null)
+                HomeTabs.EXPLORE -> ExploreRoute(onBack = null, onOpenBook = onExploreBook, bottomBar = feedBar)
+                HomeTabs.RSS -> RssRoute(onBack = null, bottomBar = feedBar)
             }
             // 内容浮层（书架分组选择面板等）：锚定内容区顶部，位于顶栏
             // 之下、底部操作栏之上，面板外点击收起
@@ -1030,23 +1053,7 @@ internal fun HomeScreen(
                 onDone = onToggleManage,
             )
         } else {
-            EInkOperationBar(
-                distributeTabs = true,
-                showPageArrows = !feed,
-                tabs = tabs.map { index ->
-                    val label = HomeTabLabels[index]
-                    val (iconRes, selectedIconRes) = HomeTabIcons[index]
-                    EInkOperationTab(
-                        icon = painterResource(iconRes),
-                        selectedIcon = painterResource(selectedIconRes),
-                        contentDescription = label,
-                        label = label,
-                    )
-                },
-                selectedTabIndex = tabs.indexOf(selectedTab),
-                onTabSelect = { onSelectTab(tabs[it]) },
-                pageArrows = pageArrows
-            )
+            if (!feed) navigation(pageArrows)
         }
     }
 }
