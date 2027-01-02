@@ -103,7 +103,7 @@ fun EInkOperationBar(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(BarHeight),
+                        .height(EInkOperationBarHeight),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     navigationIcon?.invoke()
@@ -157,4 +157,4 @@ class EInkOperationTab(
 )
 
 /** 操作栏高度（触控目标 ≥48dp；带文本形态两行块 42dp 竖排其中，栏高与改版前一致），图标按钮高度撑满该值。 */
-private val BarHeight = 56.dp
+val EInkOperationBarHeight = 56.dp

@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
@@ -25,6 +26,9 @@ import kotlinx.coroutines.delay
  * 组件与屏幕不得自行计时或更改。
  */
 const val ImmediatePressMinHoldMillis: Long = 120L
+
+/** Onyx uses the action result itself as feedback. Avoid pressing and releasing a second image. */
+val LocalEInkQuietFeedback = staticCompositionLocalOf { false }
 
 /** 一次指针事件之后按压手势的去向。 */
 internal enum class PressTracking {
@@ -99,13 +103,14 @@ internal fun pressTrackingAfter(
 @Stable
 class ImmediatePressState internal constructor(
     private val minHoldMillis: Long,
+    enabled: Boolean = true,
 ) {
 
     var isPressed by mutableStateOf(false)
         private set
 
     /** 挂到需要即时按压反馈的节点上（pointerInput 手势跟踪）。 */
-    val modifier: Modifier = Modifier.pointerInput(minHoldMillis) {
+    val modifier: Modifier = if (!enabled) Modifier else Modifier.pointerInput(minHoldMillis) {
         // 不用 awaitEachGesture：其块是受限挂起作用域（AwaitPointerEventScope），
         // 不能调用 delay() 做最短保持，故在 pointerInput 作用域内手动驱动手势循环
         while (true) {
@@ -182,4 +187,7 @@ internal suspend fun AwaitPointerEventScope.trackImmediatePress(
 @Composable
 fun rememberImmediatePressState(
     minHoldMillis: Long = ImmediatePressMinHoldMillis,
-): ImmediatePressState = remember { ImmediatePressState(minHoldMillis) }
+): ImmediatePressState {
+    val quiet = LocalEInkQuietFeedback.current
+    return remember(quiet, minHoldMillis) { ImmediatePressState(minHoldMillis, enabled = !quiet) }
+}

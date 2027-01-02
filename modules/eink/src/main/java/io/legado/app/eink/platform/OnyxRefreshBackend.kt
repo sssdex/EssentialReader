@@ -3,6 +3,7 @@ package io.legado.app.eink.platform
 import android.os.Looper
 import android.util.Log
 import android.view.View
+import android.view.ViewTreeObserver
 import java.lang.reflect.Method
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -60,45 +61,93 @@ internal class OnyxRefreshBackend(
 
     private val regalEnabled = AtomicBoolean(false)
 
+    private val wave = OnyxWaveform()
+    private var pending: RestoreAfterDraw? = null
+    private var original: Int? = null
+
     override fun request(mode: EInkRefreshMode): Boolean {
-        val view = runCatching { viewProvider() }.getOrNull() ?: return false
+        val view = viewProvider() ?: return false
         val code = mode.onyxModeCode(regalSupported)
+        if (Looper.myLooper() == Looper.getMainLooper()) return applyMode(view, code)
+        return view.post {
+            if (viewProvider() === view && view.isAttachedToWindow) applyMode(view, code)
+        }
+    }
+
+    private fun write(view: View, code: Int): Boolean {
+        val setter = setDefaultUpdateMode ?: return false
         return runCatching {
-            if (Looper.myLooper() == Looper.getMainLooper()) {
-                applyMode(view, code)
-            } else {
-                view.post { applyMode(view, code) }
-                true
-            }
+            setter.invoke(view, code)
+            Log.d(TAG, "onyx setDefaultUpdateMode=$code ok")
+            true
         }.getOrDefault(false)
     }
 
     private fun applyMode(view: View, code: Int): Boolean {
-        if (code == OnyxModeCodes.REGAL) {
-            ensureRegalEnabled()
+        if (!view.isAttachedToWindow) return false
+        if (!wave.needsWrite(code)) return true
+        if (code == OnyxModeCodes.REGAL) ensureRegalEnabled()
+        if (original == null) {
+            original = runCatching {
+                View::class.java.getMethod("getDefaultUpdateMode").invoke(view) as Int
+            }.getOrNull()?.takeIf { it >= 0 && it != OnyxModeCodes.FULL_GC } ?: OnyxModeCodes.PARTIAL_GU
         }
-        val setter = setDefaultUpdateMode
-        if (setter != null) {
-            val ok = runCatching {
-                setter.invoke(view, code)
-                view.postInvalidate()
+        if (!write(view, code)) {
+            val refresher = refreshScreen ?: return false
+            return runCatching {
+                refresher.invoke(null, view, code)
+                Log.d(TAG, "onyx refreshScreen=$code ok")
                 true
             }.getOrDefault(false)
-            if (ok) {
-                Log.d(TAG, "onyx setDefaultUpdateMode=$code ok")
-                return true
-            }
         }
-        val refresher = refreshScreen ?: return false
-        val ok = runCatching {
-            refresher.invoke(null, view, code)
-            true
-        }.getOrDefault(false)
-        Log.d(TAG, "onyx refreshScreen=$code ok=$ok")
-        return ok
+        wave.applied(code)
+        if (wave.transient) {
+            pending?.cancel()
+            pending = RestoreAfterDraw(view).also { it.arm() }
+        }
+        // Compose already dirties the changed page or overlay. Only a clean-up
+        // request must work without a content change.
+        if (code == OnyxModeCodes.FULL_GC) view.invalidate()
+        return true
     }
 
-    /** 首次进入 Regal 档位时向固件打开 Regal 波形（与 NeoReader 的做法一致）。 */
+    /** A default mode is sticky on Leaf5. Restore GU after the frame has been submitted.
+     * The watchdog covers a hidden window or a coalesced state change with no draw. */
+    private inner class RestoreAfterDraw(val view: View) : ViewTreeObserver.OnDrawListener, Runnable {
+        val observer = view.viewTreeObserver
+        private var posted = false
+        fun arm() {
+            if (observer.isAlive) observer.addOnDrawListener(this)
+            view.postDelayed(this, 350L)
+        }
+        override fun onDraw() {
+            if (!posted) {
+                posted = true
+                view.post(this)
+            }
+        }
+        fun cancel() {
+            view.removeCallbacks(this)
+            if (observer.isAlive) observer.removeOnDrawListener(this)
+        }
+        override fun run() {
+            if (pending !== this) return
+            pending = null
+            cancel()
+            if (viewProvider() !== view || !wave.transient) return
+            if (write(view, OnyxModeCodes.PARTIAL_GU)) wave.applied(OnyxModeCodes.PARTIAL_GU)
+            else wave.reset()
+        }
+    }
+
+    fun release(view: View) {
+        pending?.cancel()
+        pending = null
+        original?.let { if (wave.code != it) write(view, it) }
+        original = null
+        wave.reset()
+    }
+
     private fun ensureRegalEnabled() {
         if (!regalSupported || !regalEnabled.compareAndSet(false, true)) return
         val ok = OnyxSurfaceBridge.enableRegalViaReflection(true) ||
@@ -110,4 +159,17 @@ internal class OnyxRefreshBackend(
     companion object {
         private const val TAG = "EInkRefresh"
     }
+}
+
+/** View-scoped, main thread only. A pending full refresh wins over the same frame's overlay. */
+internal class OnyxWaveform {
+    var code: Int? = null
+        private set
+    val transient get() = code != null && code != OnyxModeCodes.PARTIAL_GU
+
+    fun needsWrite(next: Int): Boolean = code != next && code != OnyxModeCodes.FULL_GC &&
+        !(transient && next == OnyxModeCodes.PARTIAL_GU)
+
+    fun applied(next: Int) { code = next }
+    fun reset() { code = null }
 }

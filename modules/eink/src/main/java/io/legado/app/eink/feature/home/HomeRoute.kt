@@ -39,7 +39,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.legado.app.eink.R
 import io.legado.app.eink.app.EInkAppUpdateViewModel
@@ -57,6 +60,7 @@ import io.legado.app.eink.designsystem.content.einkVerticalScroll
 import io.legado.app.eink.designsystem.control.EInkButton
 import io.legado.app.eink.designsystem.control.EInkDialog
 import io.legado.app.eink.designsystem.navigation.EInkOperationBar
+import io.legado.app.eink.designsystem.navigation.EInkOperationBarHeight
 import io.legado.app.eink.designsystem.navigation.EInkOperationBarIcon
 import io.legado.app.eink.designsystem.navigation.EInkOperationTab
 import io.legado.app.eink.designsystem.navigation.EInkPageArrows
@@ -476,13 +480,15 @@ internal fun HomeRoute(
         resolvedGridColumns = gridColumns
         resolvedContentWidth = availableWidth
 
+        val prefetchState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
         // 封面预取：当前页落定后预热下一页封面进内存缓存。加封面尺寸/
         // 列表行高键：列数/可用高/字体缩放变化时按新尺寸重新预热
         LaunchedEffect(
-            selectedTab, coversReady, uiState.entries, uiState.isGridLayout,
+            prefetchState, covered, selectedTab, coversReady, uiState.entries, uiState.isGridLayout,
             gridGeometry.coverWidth, gridGeometry.coverHeight, listCoverHeight,
         ) {
-            if (!coversReady || selectedTab != HomeTabs.BOOKSHELF ||
+            if (covered || prefetchState != Lifecycle.State.RESUMED ||
+                !coversReady || selectedTab != HomeTabs.BOOKSHELF ||
                 EInkEngineRegistry.globalSettings.useDefaultCover
             ) return@LaunchedEffect
             val activePager = if (uiState.isGridLayout) gridPager else listPager
@@ -1203,7 +1209,9 @@ private fun ManageBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(EInkTheme.colorScheme.surface)
-                .padding(horizontal = EInkSpacing.s, vertical = EInkSpacing.xs),
+                // Match the normal operation bar so all twelve covers keep their measured size.
+                .height(EInkOperationBarHeight)
+                .padding(horizontal = EInkSpacing.s),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(EInkSpacing.xs),
         ) {

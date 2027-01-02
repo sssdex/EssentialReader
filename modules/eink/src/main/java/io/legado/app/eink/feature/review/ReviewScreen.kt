@@ -14,8 +14,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -44,7 +49,6 @@ import io.legado.app.eink.designsystem.content.EInkEmptyState
 import io.legado.app.eink.designsystem.content.EInkHorizontalDivider
 import io.legado.app.eink.designsystem.content.EInkLoading
 import io.legado.app.eink.designsystem.content.EInkText
-import io.legado.app.eink.designsystem.content.einkVerticalScroll
 import io.legado.app.eink.designsystem.control.EInkDialog
 import io.legado.app.eink.designsystem.control.EInkButton
 import io.legado.app.eink.designsystem.navigation.EInkOperationBar
@@ -79,8 +83,12 @@ fun ReviewRoute(
     val scope = rememberCoroutineScope()
     // 每次整页重载（刷新/切页签）换一份分页状态，保证从第一页开始
     val pager = key(ui.resetKey) { rememberEInkFlowPagerState() }
-    var fullComment by remember { mutableStateOf<ReviewCommentUiModel?>(null) }
+    var fullComment by remember(request) { mutableStateOf<FullReviewText?>(null) }
+    val rows = remember(ui.comments, ui.replies) { reviewRows(ui.comments, ui.replies) }
+    val itemCount = rows.size + 1
 
+    // The first composition precedes bind(). Do not flash a paragraph heading on chapter pages.
+    val title = ui.title.ifBlank { request.label.ifBlank { "段评" } }
     LaunchedEffect(request) { viewModel.bind(request) }
 
     if (!ui.supported) {
@@ -89,7 +97,7 @@ fun ReviewRoute(
                 .fillMaxSize()
                 .background(EInkTheme.colorScheme.background),
         ) {
-            EInkTopBar(title = "段评", onBack = onBack)
+            EInkTopBar(title = title, onBack = onBack)
             EInkEmptyState("当前宿主不支持原生评论页")
         }
         return
@@ -102,7 +110,7 @@ fun ReviewRoute(
             .background(EInkTheme.colorScheme.background),
     ) {
         EInkTopBar(
-            title = ui.title,
+            title = title,
             onBack = onBack,
             actions = {
                 EInkButton(
@@ -115,12 +123,24 @@ fun ReviewRoute(
             },
         )
         if (ui.tabs.size > 1) {
-            val selectedIndex = ui.tabs.indexOfFirst { it.id == ui.selectedTabId }.coerceAtLeast(0)
+            val selectedIndex = ui.tabs.indexOfFirst { tab ->
+                tab.id == ui.selectedTabId || tab.children.any { it.id == ui.selectedTabId }
+            }.coerceAtLeast(0)
             EInkTabs(
                 labels = ui.tabs.map { it.label },
                 selectedIndex = selectedIndex,
-                onSelect = { index -> ui.tabs.getOrNull(index)?.let { viewModel.selectTab(it.id) } },
+                onSelect = { index ->
+                    if (index != selectedIndex) ui.tabs.getOrNull(index)?.let { viewModel.selectTab(it.id) }
+                },
             )
+            val children = ui.tabs[selectedIndex].children
+            if (children.isNotEmpty()) {
+                EInkTabs(
+                    labels = children.map { it.label },
+                    selectedIndex = children.indexOfFirst { it.id == ui.selectedTabId }.coerceAtLeast(0),
+                    onSelect = { index -> children.getOrNull(index)?.let { viewModel.selectTab(it.id) } },
+                )
+            }
         }
         if (ui.quote.isNotBlank()) {
             QuoteCard(quote = ui.quote)
@@ -131,12 +151,13 @@ fun ReviewRoute(
             totalCount = ui.totalCount,
             loadedCount = ui.comments.size,
             loading = ui.loading,
+            refreshFailed = ui.error != null && ui.comments.isNotEmpty(),
         )
         EInkHorizontalDivider()
 
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when {
-                ui.loading -> EInkLoading(modifier = Modifier.fillMaxSize())
+                ui.loading && ui.comments.isEmpty() -> EInkLoading(modifier = Modifier.fillMaxSize())
                 ui.error != null && ui.comments.isEmpty() -> ReviewErrorState(
                     message = ui.error.orEmpty(),
                     onRetry = viewModel::refresh,
@@ -150,7 +171,6 @@ fun ReviewRoute(
                     }
                 )
                 else -> {
-                    val itemCount = ui.comments.size + 1
                     LazyColumn(
                         state = pager.listState,
                         userScrollEnabled = false,
@@ -158,21 +178,28 @@ fun ReviewRoute(
                         modifier = Modifier
                             .fillMaxSize()
                             .EInkPagerInput(
+                                enabled = fullComment == null,
                                 onPageUp = { scope.launch { pager.pageUp() } },
                                 onPageDown = { scope.launch { pager.pageDown(itemCount) } },
                             ),
                     ) {
-                        itemsIndexed(
-                            items = ui.comments,
-                            key = { index, comment -> "${comment.id}_$index" },
-                        ) { _, comment ->
-                            ReviewCommentCard(
-                                comment = comment,
-                                replyState = ui.replies[comment.id],
-                                onToggleReplies = { viewModel.toggleReplies(comment) },
-                                onLoadMoreReplies = { viewModel.loadMoreReplies(comment.id) },
-                                onShowFull = { fullComment = comment },
-                            )
+                        items(rows, key = { it.key }, contentType = { it::class }) { row ->
+                            when (row) {
+                                is ReviewRow.Comment -> ReviewCommentCard(
+                                    comment = row.value,
+                                    replyState = row.state,
+                                    onToggleReplies = { viewModel.toggleReplies(row.value) },
+                                    onShowFull = { fullComment = FullReviewText(row.value.author, row.value.content) },
+                                )
+                                is ReviewRow.Reply -> ReviewReplyItem(row.value) {
+                                    fullComment = FullReviewText(row.value.author, row.value.content)
+                                }
+                                is ReviewRow.Actions -> ReviewReplySection(
+                                    state = row.state,
+                                    onRetry = { viewModel.toggleReplies(row.parent) },
+                                    onLoadMore = { viewModel.loadMoreReplies(row.parent.id) },
+                                )
+                            }
                         }
                         item(key = "footer") {
                             ReviewFooter(
@@ -210,7 +237,6 @@ fun ReviewRoute(
                 )
             },
             pageArrows = {
-                val itemCount = ui.comments.size + 1
                 EInkPageArrows(
                     pageUpEnabled = pager.canPageUp(),
                     pageDownEnabled = !ui.loading && ui.comments.isNotEmpty() &&
@@ -227,28 +253,46 @@ fun ReviewRoute(
     }
 }
 
+private data class FullReviewText(val author: String, val content: String)
+
 @Composable
-private fun CommentFullTextDialog(
-    comment: ReviewCommentUiModel,
-    onClose: () -> Unit,
-) {
-    val scroll = rememberScrollState()
+private fun CommentFullTextDialog(comment: FullReviewText, onClose: () -> Unit) {
     EInkDialog(
         onDismiss = onClose,
-        title = "全文 · ${comment.author}",
+        title = "全文 · " + comment.author,
         onClose = onClose,
         showActions = false,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 460.dp)
-                .einkVerticalScroll(scroll),
-        ) {
-            EInkText(
-                text = comment.content,
-                style = EInkTheme.typography.bodyLarge,
-            )
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp)) {
+            val style = EInkTheme.typography.bodyLarge
+            val measurer = rememberTextMeasurer(cacheSize = 1)
+            val density = LocalDensity.current
+            val bodyHeight = (maxHeight - 54.dp).coerceAtLeast(1.dp)
+            val height = with(density) { bodyHeight.toPx() }
+            val width = constraints.maxWidth
+            val text = comment.content
+            // Measure once per viewport. Reflow at actual line ends, keeping the same reading anchor.
+            val starts = remember(text, style, measurer, width, height) {
+                val layout = measurer.measure(text, style, constraints = Constraints(maxWidth = width))
+                reviewPageStarts(layout.lineCount, height, layout::getLineStart,
+                    layout::getLineTop, layout::getLineBottom)
+            }
+            var anchor by rememberSaveable(text) { mutableIntStateOf(0) }
+            val index = starts.binarySearch(anchor).let { if (it >= 0) it else (-it - 2).coerceAtLeast(0) }
+            val up: () -> Unit = { if (index > 0) anchor = starts[index - 1] }
+            val down: () -> Unit = { if (index < starts.lastIndex) anchor = starts[index + 1] }
+            Column(modifier = Modifier.EInkPagerInput(onPageUp = up, onPageDown = down)) {
+                EInkText(
+                    text = text.substring(starts[index], starts.getOrNull(index + 1) ?: text.length)
+                        .removeSuffix("\n"),
+                    style = style,
+                    modifier = Modifier.fillMaxWidth().height(bodyHeight),
+                )
+                Row(Modifier.fillMaxWidth().height(54.dp), verticalAlignment = Alignment.CenterVertically) {
+                    EInkText(text = "${index + 1} / ${starts.size}", modifier = Modifier.weight(1f))
+                    EInkPageArrows(index > 0, index < starts.lastIndex, up, down, compact = true)
+                }
+            }
         }
     }
 }
@@ -284,9 +328,11 @@ private fun ReviewSummaryRow(
     totalCount: Int,
     loadedCount: Int,
     loading: Boolean,
+    refreshFailed: Boolean,
 ) {
     val source = sourceTag.ifBlank { label.ifBlank { "评论" } }
     val countText = when {
+        refreshFailed -> "刷新失败，仍显示上次内容"
         loading -> "正在加载…"
         totalCount > 0 && loadedCount < totalCount -> "已加载 $loadedCount / 共 $totalCount 条"
         totalCount > 0 -> "共 $totalCount 条"
@@ -340,7 +386,6 @@ private fun ReviewCommentCard(
     comment: ReviewCommentUiModel,
     replyState: ReviewReplyState?,
     onToggleReplies: () -> Unit,
-    onLoadMoreReplies: () -> Unit,
     onShowFull: () -> Unit,
 ) {
     val scheme = EInkTheme.colorScheme
@@ -445,13 +490,6 @@ private fun ReviewCommentCard(
                 )
             }
         }
-        if (replyState != null && (replyState.expanded || replyState.error != null)) {
-            ReviewReplySection(
-                state = replyState,
-                onRetry = onToggleReplies,
-                onLoadMore = onLoadMoreReplies,
-            )
-        }
     }
     EInkHorizontalDivider()
 }
@@ -491,7 +529,7 @@ private fun ReviewReplySection(
                 style = EInkTheme.typography.labelMedium,
                 color = scheme.secondaryContent,
             )
-            state.error != null && state.replies.isEmpty() -> Row(
+            state.error != null && !state.loaded -> Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(EInkSpacing.s),
             ) {
@@ -510,15 +548,12 @@ private fun ReviewReplySection(
                     contentPadding = PaddingValues(horizontal = EInkSpacing.s),
                 )
             }
-            state.replies.isEmpty() && state.loaded -> EInkText(
+            state.replies.isEmpty() && state.loaded && !state.hasMore -> EInkText(
                 text = "暂无回复",
                 style = EInkTheme.typography.labelMedium,
                 color = scheme.secondaryContent,
             )
             else -> {
-                state.replies.forEach { reply ->
-                    ReviewReplyItem(reply)
-                }
                 if (state.loading) {
                     EInkText(
                         text = "正在加载回复…",
@@ -527,7 +562,7 @@ private fun ReviewReplySection(
                     )
                 } else if (state.hasMore) {
                     EInkButton(
-                        text = "加载更多回复",
+                        text = if (state.error != null) "重试加载回复" else "加载更多回复",
                         onClick = onLoadMore,
                         bordered = true,
                         height = 32.dp,
@@ -541,9 +576,12 @@ private fun ReviewReplySection(
 }
 
 @Composable
-private fun ReviewReplyItem(reply: ReviewReplyUiModel) {
+private fun ReviewReplyItem(reply: ReviewReplyUiModel, onShowFull: () -> Unit) {
     val scheme = EInkTheme.colorScheme
-    Column(modifier = Modifier.fillMaxWidth()) {
+    Column(modifier = Modifier.fillMaxWidth()
+        .padding(horizontal = EInkSpacing.m)
+        .background(scheme.surfaceVariant)
+        .padding(EInkSpacing.s)) {
         val head = buildString {
             append(reply.author)
             if (!reply.replyTo.isNullOrBlank()) {
@@ -557,11 +595,15 @@ private fun ReviewReplyItem(reply: ReviewReplyUiModel) {
             fontWeight = FontWeight.Bold,
             color = scheme.onSurface,
         )
+        val long = reply.content.length > 180 || reply.content.count { it == '\n' } > 8
         EInkText(
             text = reply.content,
             style = EInkTheme.typography.bodyMedium,
+            maxLines = if (long) COMMENT_COLLAPSED_LINES else Int.MAX_VALUE,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 2.dp),
         )
+        if (long) EInkButton(text = "查看全文", onClick = onShowFull)
         if (reply.imageCount > 0) {
             EInkText(
                 text = "［配图 ${reply.imageCount} 张］",
@@ -638,7 +680,7 @@ private fun ReviewFooter(
             }
             else -> EInkText(
                 text = when {
-                    totalCount > loadedCount && loadedCount > 0 -> "已加载 $loadedCount / 共 $totalCount 条"
+                    totalCount > loadedCount && loadedCount > 0 -> "书源已无下一页 · 已加载 $loadedCount / 共 $totalCount 条"
                     loadedCount > 0 -> "已加载全部评论"
                     else -> ""
                 },

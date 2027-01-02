@@ -4,6 +4,9 @@ import android.content.Context
 import coil3.memory.MemoryCache
 import io.legado.app.eink.contract.EInkEngineRegistry
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
@@ -47,7 +50,7 @@ internal suspend fun awaitPrefetchCovers(context: Context, items: List<LocalCove
  *
  * 翻页是同步组合整页新条目：封面若不在内存缓存，Coil 请求即便最终命中
  * 磁盘也要经协程派发，先画文字占位、到位后再重画——墨水屏上两次全页
- * 绘制就是两次屏幕刷新。当前页落定后在后台预取下一页（[enqueue] 只负责
+ * 绘制就是两次屏幕刷新。当前页落定后在后台预取下一页（可取消的请求只负责
  * 填充缓存，无目标、无 UI 反馈），下次翻页 EInkAsyncImage 的同步命中
  * 快路径直接绘制缓存位图：零占位帧、单次绘制。
  *
@@ -57,7 +60,7 @@ internal suspend fun awaitPrefetchCovers(context: Context, items: List<LocalCove
  * @param coverUrl 条目取封面地址（空跳过）
  * @param sourceOrigin 条目取书源 origin（书源请求头）
  */
-fun <T> prefetchCovers(
+suspend fun <T> prefetchCovers(
     context: Context,
     items: List<T>,
     widthPx: Int,
@@ -69,11 +72,26 @@ fun <T> prefetchCovers(
     // 「使用默认封面」模式下不显示网络封面，预取纯浪费
     if (EInkEngineRegistry.globalSettings.useDefaultCover) return
     val imageLoader = einkImageLoader(context)
-    for (item in items) {
-        val url = coverUrl(item)
-        if (url.isNullOrBlank()) continue
-        imageLoader.enqueue(
-            buildEInkCoverRequest(context, url, sourceOrigin(item), widthPx, heightPx)
-        )
+    val cache = imageLoader.memoryCache ?: return
+    val pending = items.asSequence().mapNotNull { item ->
+        coverUrl(item)?.takeIf { it.isNotBlank() }?.let { it to sourceOrigin(item) }
+    }.distinctBy { it.first }.filter { (url, _) ->
+        cache[MemoryCache.Key(coverMemoryKey(url, widthPx, heightPx))] == null
+    }.take(12).toList()
+    // 不让整页预取占满并发队列，翻页、离开或退到后台时随父任务取消。
+    coroutineScope {
+        for (batch in pending.chunked(2)) {
+            batch.map { (url, origin) ->
+                async {
+                    try {
+                        imageLoader.execute(buildEInkCoverRequest(context, url, origin, widthPx, heightPx))
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        // 预取失败留给显示请求。
+                    }
+                }
+            }.awaitAll()
+        }
     }
 }

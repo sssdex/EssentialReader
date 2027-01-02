@@ -2,6 +2,22 @@ package io.legado.app.eink.feature.reader
 
 import io.legado.app.eink.designsystem.refresh.EInkRefreshIntent
 
+/** 小气泡和横跨一行的可点击 SVG 评论条跟随正文刷新。插图及章末大卡片单独清残影。 */
+internal fun needsImageCleanup(
+    width: Float,
+    height: Float,
+    fontPx: Float,
+    source: String = "",
+    action: String? = null,
+): Boolean {
+    if (fontPx <= 0f) return true
+    if (width <= fontPx * 4 && height <= fontPx * 2) return false
+    // 墨阅的神评条为 720×100，缩放到 Leaf5 页面宽度时约高 3 个字。
+    val compactStrip = height > 0f && height <= fontPx * 4 && width >= height * 6 &&
+        !action.isNullOrBlank() && source.startsWith("data:image/svg+xml", ignoreCase = true)
+    return !compactStrip
+}
+
 /** One controller per reading session. Compose draws content changes independently. */
 internal class ReaderRefreshPolicy {
     private var chapter = -1
@@ -27,7 +43,7 @@ internal class ReaderRefreshPolicy {
     }
 
     fun overlay(visible: Boolean): EInkRefreshIntent? {
-        val refresh = visible || overlayVisible
+        val refresh = visible != overlayVisible
         overlayVisible = visible
         return if (refresh) EInkRefreshIntent.Overlay else null
     }

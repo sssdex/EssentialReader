@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import io.legado.app.eink.designsystem.content.EInkHorizontalDivider
 import io.legado.app.eink.designsystem.content.EInkText
 import io.legado.app.eink.designsystem.content.EInkVerticalDivider
+import io.legado.app.eink.designsystem.interaction.LocalEInkQuietFeedback
 import io.legado.app.eink.designsystem.interaction.EInkPressBlock
 import io.legado.app.eink.designsystem.interaction.einkClickable
 import io.legado.app.eink.designsystem.theme.EInkShapes
@@ -111,7 +112,7 @@ fun EInkDialog(
             // 非输入弹框被输入弹框叠加时传 avoidIme = false，保持不动。
             .then(if (avoidIme) Modifier.imePadding() else Modifier)
             // 嵌套弹框：整屏纱罩淡出下层，最上层卡片仍保持清晰
-            .then(if (scrim) Modifier.background(EInkTheme.colorScheme.scrim) else Modifier)
+            .then(if (scrim && !LocalEInkQuietFeedback.current) Modifier.background(EInkTheme.colorScheme.scrim) else Modifier)
             // 透明点击层承担模态拦截：点弹框外收起，面板外内容不可交互
             .einkClickable(
                 role = Role.Button,

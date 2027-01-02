@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import io.legado.app.eink.contract.EInkEngineRegistry
 import io.legado.app.eink.contract.ReviewCommentUiModel
 import io.legado.app.eink.contract.ReviewEngine
+import io.legado.app.eink.contract.ReviewLoadResult
 import io.legado.app.eink.contract.ReviewReplyUiModel
 import io.legado.app.eink.contract.ReviewRequest
 import io.legado.app.eink.contract.ReviewTabUiModel
@@ -36,7 +37,7 @@ internal data class ReviewUiState(
     val loadingMore: Boolean = false,
     val error: String? = null,
     val loadMoreError: String? = null,
-    val title: String = "段评",
+    val title: String = "",
     val quote: String = "",
     val totalCount: Int = 0,
     val comments: List<ReviewCommentUiModel> = emptyList(),
@@ -54,219 +55,181 @@ internal data class ReviewUiState(
  * 所有数据经 [ReviewEngine] 端口；本 VM 只持页面快照与游标。
  * 网络请求在 IO 外由端口内部切线程（suspend），结果回到 viewModelScope。
  */
-internal class ReviewViewModel : ViewModel() {
-
-    private val engine: ReviewEngine? = EInkEngineRegistry.reviewEngine
-
+internal class ReviewViewModel(
+    private val engine: ReviewEngine? = EInkEngineRegistry.reviewEngine,
+) : ViewModel() {
     private val _uiState = MutableStateFlow(
         ReviewUiState(supported = engine != null, loading = engine != null)
     )
     val uiState: StateFlow<ReviewUiState> = _uiState.asStateFlow()
-
     private var request: ReviewRequest? = null
-    private var boundRequest: ReviewRequest? = null
     private var cursor: String? = null
     private var reloadJob: Job? = null
     private var loadMoreJob: Job? = null
     private val replyJobs = mutableMapOf<String, Job>()
     private var generation = 0
 
-    /** 绑定当前导航项请求；同一请求重复组合不重复拉取。 */
+    // A route only retains its own first pages. Never share account/source data across requests.
+    private val firstPages = mutableMapOf<String, ReviewLoadResult>()
+    private val consumed = mutableSetOf<String>()
+    private val replyCursors = mutableMapOf<String, MutableSet<String>>()
+
     fun bind(request: ReviewRequest) {
-        if (boundRequest == request) return
-        boundRequest = request
+        if (this.request == request) return
         this.request = request
-        reload(tabId = null)
+        firstPages.clear()
+        reload(null, newRequest = true)
     }
 
-    /** 刷新当前页签（顶栏「刷新」）。 */
     fun refresh() {
-        val req = request ?: return
-        reload(tabId = _uiState.value.selectedTabId)
+        if (reloadJob?.isActive == true) return
+        reload(_uiState.value.selectedTabId, force = true)
     }
 
-    /** 切换页签（光遇章节互动）。 */
     fun selectTab(tabId: String) {
         if (_uiState.value.selectedTabId == tabId) return
-        reload(tabId = tabId)
+        reload(tabId)
     }
 
-    private fun reload(tabId: String?) {
+    private fun reload(tabId: String?, newRequest: Boolean = false, force: Boolean = false) {
         val req = request ?: return
         val eng = engine ?: return
+        val gen = ++generation
         reloadJob?.cancel()
         loadMoreJob?.cancel()
         replyJobs.values.forEach { it.cancel() }
         replyJobs.clear()
-        val gen = ++generation
-        cursor = null
-        _uiState.update {
-            it.copy(
-                loading = true,
-                loadingMore = false,
-                error = null,
-                loadMoreError = null,
-                comments = emptyList(),
-                hasMore = false,
-                replies = emptyMap(),
-                quote = if (tabId == null || tabId == it.selectedTabId) it.quote else "",
-                selectedTabId = tabId ?: it.selectedTabId,
-                resetKey = it.resetKey + 1,
+        val previous = _uiState.value
+        val base = if (newRequest) ReviewUiState(title = req.label) else previous
+        val keepRows = force && previous.comments.isNotEmpty()
+        fun publish(result: ReviewLoadResult) {
+            if (gen != generation) return
+            val selected = result.selectedTabId ?: tabId
+            val comments = result.comments.distinctBy { it.id }
+            if (selected != null && comments.isNotEmpty() && firstPages.size < 8) {
+                firstPages[selected] = result
+            }
+            consumed.clear()
+            replyCursors.clear()
+            cursor = result.nextCursor.validCursor()
+            _uiState.value = ReviewUiState(
+                loading = false,
+                title = result.title.ifBlank { base.title },
+                quote = result.quote,
+                totalCount = result.totalCount,
+                comments = comments,
+                hasMore = result.hasMore && cursor != null,
+                tabs = result.tabs.ifEmpty { base.tabs },
+                selectedTabId = selected,
+                resetKey = previous.resetKey + 1,
             )
+        }
+        if (tabId != null) {
+            if (force) firstPages.remove(tabId)
+            else firstPages[tabId]?.let { publish(it); return }
+        }
+        _uiState.value = if (keepRows) {
+            previous.copy(loading = true, loadingMore = false, error = null, loadMoreError = null,
+                replies = previous.replies.filterValues { !it.loading })
+        } else {
+            ReviewUiState(title = base.title, tabs = base.tabs, selectedTabId = tabId,
+                resetKey = previous.resetKey)
         }
         reloadJob = viewModelScope.launch {
             try {
-                val result = eng.loadReview(req, tabId, null)
-                if (gen != generation) return@launch
-                cursor = result.nextCursor
-                _uiState.update {
-                    it.copy(
-                        loading = false,
-                        error = null,
-                        title = result.title.ifBlank { it.title },
-                        quote = result.quote,
-                        totalCount = result.totalCount,
-                        comments = result.comments,
-                        hasMore = result.hasMore,
-                        tabs = result.tabs.ifEmpty { it.tabs },
-                        selectedTabId = result.selectedTabId ?: tabId ?: it.selectedTabId,
-                    )
-                }
+                publish(eng.loadReview(req, tabId, null))
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Throwable) {
+            } catch (e: Exception) {
                 if (gen != generation) return@launch
-                _uiState.update {
-                    it.copy(
-                        loading = false,
-                        error = e.message?.takeIf(String::isNotBlank) ?: "加载失败",
-                    )
-                }
+                _uiState.update { it.copy(loading = false, error = e.message ?: "加载失败") }
             }
         }
     }
 
-    /** 加载下一页并追加去重。 */
     fun loadMore() {
         val req = request ?: return
         val eng = engine ?: return
         val state = _uiState.value
         if (state.loading || state.loadingMore || !state.hasMore) return
-        if (loadMoreJob?.isActive == true) return
         val gen = generation
-        val nextCursor = cursor
+        val next = cursor ?: return
         _uiState.update { it.copy(loadingMore = true, loadMoreError = null) }
         loadMoreJob = viewModelScope.launch {
             try {
-                val result = eng.loadReview(req, _uiState.value.selectedTabId, nextCursor)
+                val result = eng.loadReview(req, state.selectedTabId, next)
                 if (gen != generation) return@launch
-                cursor = result.nextCursor
+                consumed.add(next)
+                cursor = result.nextCursor.validCursor()?.takeUnless { it in consumed }
                 _uiState.update { cur ->
                     val seen = cur.comments.mapTo(HashSet()) { it.id }
                     val appended = result.comments.filter { seen.add(it.id) }
                     cur.copy(
                         loadingMore = false,
-                        loadMoreError = null,
                         totalCount = maxOf(cur.totalCount, result.totalCount),
-                        comments = cur.comments + appended,
-                        hasMore = result.hasMore,
+                        comments = if (appended.isEmpty()) cur.comments else cur.comments + appended,
+                        hasMore = result.hasMore && cursor != null,
                     )
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Throwable) {
-                if (gen != generation) return@launch
-                _uiState.update {
-                    it.copy(
-                        loadingMore = false,
-                        loadMoreError = e.message?.takeIf(String::isNotBlank) ?: "加载失败",
-                    )
+            } catch (e: Exception) {
+                if (gen == generation) _uiState.update {
+                    it.copy(loadingMore = false, loadMoreError = e.message ?: "加载失败")
                 }
             }
         }
     }
 
-    /** 展开/收起某条评论的楼中楼；首次展开才请求接口。 */
     fun toggleReplies(comment: ReviewCommentUiModel) {
-        val req = request ?: return
-        val eng = engine ?: return
-        val existing = _uiState.value.replies[comment.id]
-        if (existing != null && existing.loaded) {
+        val state = _uiState.value.replies[comment.id]
+        if (state?.loaded == true) {
             updateReply(comment.id) { it.copy(expanded = !it.expanded) }
-            return
+        } else if (state?.loading != true) {
+            fetchReplies(comment.id, null)
         }
-        if (existing?.loading == true) return
-        updateReply(comment.id) {
-            it.copy(expanded = true, loading = true, error = null)
-        }
-        val gen = generation
-        val job = viewModelScope.launch {
-            try {
-                val result = eng.loadReplies(req, _uiState.value.selectedTabId, comment.id, null)
-                if (gen != generation) return@launch
-                updateReply(comment.id) {
-                    it.copy(
-                        loading = false,
-                        loaded = true,
-                        error = null,
-                        replies = result.replies,
-                        hasMore = result.hasMore,
-                        nextCursor = result.nextCursor,
-                    )
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                if (gen != generation) return@launch
-                updateReply(comment.id) {
-                    it.copy(
-                        loading = false,
-                        loaded = false,
-                        expanded = true,
-                        error = e.message?.takeIf(String::isNotBlank) ?: "回复加载失败",
-                    )
-                }
-            }
-        }
-        replyJobs[comment.id] = job
     }
 
-    /** 加载更多楼中楼回复。 */
     fun loadMoreReplies(commentId: String) {
+        val state = _uiState.value.replies[commentId] ?: return
+        if (!state.expanded || state.loading || !state.hasMore) return
+        fetchReplies(commentId, state.nextCursor ?: return)
+    }
+
+    private fun fetchReplies(id: String, next: String?) {
         val req = request ?: return
         val eng = engine ?: return
-        val state = _uiState.value.replies[commentId] ?: return
-        if (state.loading || !state.hasMore) return
-        if (replyJobs[commentId]?.isActive == true) return
-        updateReply(commentId) { it.copy(loading = true, error = null) }
+        val tab = _uiState.value.selectedTabId
+        if (_uiState.value.loading) return
         val gen = generation
+        updateReply(id) { it.copy(expanded = true, loading = true, error = null) }
         val job = viewModelScope.launch {
             try {
-                val result = eng.loadReplies(req, _uiState.value.selectedTabId, commentId, state.nextCursor)
+                val page = eng.loadReplies(req, tab, id, next)
                 if (gen != generation) return@launch
-                updateReply(commentId) { cur ->
+                val history = replyCursors.getOrPut(id) { mutableSetOf() }
+                if (next != null) history.add(next)
+                val after = page.nextCursor.validCursor()?.takeUnless { it in history }
+                updateReply(id) { cur ->
                     val seen = cur.replies.mapTo(HashSet()) { it.id }
                     cur.copy(
-                        loading = false,
-                        error = null,
-                        replies = cur.replies + result.replies.filter { seen.add(it.id) },
-                        hasMore = result.hasMore,
-                        nextCursor = result.nextCursor,
+                        loading = false, loaded = true,
+                        replies = cur.replies + page.replies.filter { seen.add(it.id) },
+                        hasMore = page.hasMore && after != null,
+                        nextCursor = after,
                     )
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Throwable) {
-                if (gen != generation) return@launch
-                updateReply(commentId) {
-                    it.copy(
-                        loading = false,
-                        error = e.message?.takeIf(String::isNotBlank) ?: "回复加载失败",
-                    )
+            } catch (e: Exception) {
+                if (gen == generation) updateReply(id) {
+                    it.copy(loading = false, error = e.message ?: "回复加载失败")
                 }
+            } finally {
+                if (gen == generation) replyJobs.remove(id)
             }
         }
-        replyJobs[commentId] = job
+        if (job.isActive) replyJobs[id] = job
     }
 
     private fun updateReply(commentId: String, transform: (ReviewReplyState) -> ReviewReplyState) {
@@ -275,4 +238,6 @@ internal class ReviewViewModel : ViewModel() {
             state.copy(replies = state.replies + (commentId to transform(current)))
         }
     }
+
+    private fun String?.validCursor() = this?.takeUnless { it.isBlank() || it == "null" }
 }

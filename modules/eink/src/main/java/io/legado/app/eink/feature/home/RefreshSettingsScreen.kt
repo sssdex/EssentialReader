@@ -111,6 +111,7 @@ fun RefreshSettingsRoute(onBack: () -> Unit) {
                     onToggle = {
                         val next = !enabled
                         settings.refreshControlEnabled = next
+                        (controller as? DeviceRefreshController)?.releaseWaveform()
                         enabled = next
                     },
                 )
@@ -131,6 +132,7 @@ fun RefreshSettingsRoute(onBack: () -> Unit) {
                     onClick = {
                         val next = nextRefreshModeOverride(modeOverride)
                         settings.refreshModeOverride = next
+                        (controller as? DeviceRefreshController)?.releaseWaveform()
                         modeOverride = next
                     },
                 )

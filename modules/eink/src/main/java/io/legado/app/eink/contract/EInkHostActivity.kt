@@ -26,6 +26,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import io.legado.app.eink.app.EInkApp
+import io.legado.app.eink.device.RefreshBackendKind
+import io.legado.app.eink.designsystem.interaction.LocalEInkQuietFeedback
 import io.legado.app.eink.designsystem.control.LocalEInkModalPresence
 import io.legado.app.eink.designsystem.refresh.LocalEInkRefreshController
 import io.legado.app.eink.designsystem.theme.EInkTheme
@@ -225,6 +227,7 @@ abstract class EInkHostActivity : AppCompatActivity() {
             CompositionLocalProvider(
                 LocalEInkModalPresence provides EInkEngineRegistry.modalPresence,
                 LocalEInkRefreshController provides refreshController,
+                LocalEInkQuietFeedback provides (refreshController.profile?.refreshBackend == RefreshBackendKind.ONYX),
             ) {
                 EInkTheme(
                     darkTheme = systemDarkTheme.value,
@@ -253,6 +256,7 @@ abstract class EInkHostActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        refreshController.releaseWaveform()
         IReaderEpdcPageTurnEffect.detachEntryActivity(this)
         super.onStop()
     }

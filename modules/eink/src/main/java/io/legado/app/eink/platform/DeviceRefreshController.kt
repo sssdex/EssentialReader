@@ -137,12 +137,21 @@ class DeviceRefreshController(
 
     /** 绑定当前组合根视图（[EInkHostActivity] 组合根挂点，主线程调用）。 */
     fun attachTargetView(view: View) {
+        if (targetView !== view) releaseWaveform()
         targetView = view
     }
 
     /** 解除绑定（仅同实例时清除）。 */
     fun detachTargetView(view: View) {
-        if (targetView === view) targetView = null
+        if (targetView === view) {
+            releaseWaveform()
+            targetView = null
+        }
+    }
+
+    internal fun releaseWaveform() {
+        val view = targetView ?: return
+        (backend as? OnyxRefreshBackend)?.release(view)
     }
 
     override fun requestRefresh(intent: EInkRefreshIntent) {
@@ -150,7 +159,8 @@ class DeviceRefreshController(
         if (settings != null && !settings.refreshControlEnabled) {
             return
         }
-        val mode = parseRefreshModeOverride(settings?.refreshModeOverride) ?: intent.toRefreshMode()
+        val mode = if (intent == EInkRefreshIntent.ClearGhosting) EInkRefreshMode.FULL
+        else parseRefreshModeOverride(settings?.refreshModeOverride) ?: intent.toRefreshMode()
         val ok = try {
             backend?.request(mode) == true
         } catch (_: Throwable) {

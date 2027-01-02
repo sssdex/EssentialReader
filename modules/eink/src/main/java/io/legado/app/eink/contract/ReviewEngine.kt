@@ -22,6 +22,7 @@ data class ReviewRequest(
 data class ReviewTabUiModel(
     val id: String,
     val label: String,
+    val children: List<ReviewTabUiModel> = emptyList(),
 )
 
 /** 一条主评论（段评 / 本章说 / 书评 / 讨论帖统一投影）。 */

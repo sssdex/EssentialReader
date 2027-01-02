@@ -39,7 +39,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.legado.app.eink.R
 import io.legado.app.eink.app.EInkPagerInput
@@ -66,6 +69,8 @@ import io.legado.app.eink.feature.common.EInkCoverHeight
 import io.legado.app.eink.feature.common.EInkCoverWidth
 import io.legado.app.eink.feature.common.coverTargetSizePx
 import io.legado.app.eink.feature.common.prefetchCovers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /**
@@ -190,17 +195,20 @@ fun SearchRoute(
         // EInkAsyncImage 同步命中内存缓存，零占位帧、单次绘制）
         val prefetchContext = LocalContext.current
         val prefetchDensity = LocalDensity.current
-        LaunchedEffect(uiState.results) {
+        val prefetchState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+        LaunchedEffect(uiState.results, prefetchState, prefetchDensity) {
+            if (prefetchState != Lifecycle.State.RESUMED) return@LaunchedEffect
             val (coverWidthPx, coverHeightPx) =
                 coverTargetSizePx(EInkCoverWidth, EInkCoverHeight, prefetchDensity)
             snapshotFlow { pager.pageStart to pager.pageItemCount }
-                .collect { page ->
+                .collectLatest { page ->
                     val start = page.first
                     val pageSize = page.second
-                    if (pageSize <= 0) return@collect
+                    if (pageSize <= 0 || start + pageSize >= uiState.results.size) return@collectLatest
+                    delay(250)
                     prefetchCovers(
                         context = prefetchContext,
-                        items = uiState.results.drop(start + pageSize).take(pageSize),
+                        items = uiState.results.asSequence().drop(start + pageSize).take(pageSize.coerceAtMost(12)).toList(),
                         widthPx = coverWidthPx,
                         heightPx = coverHeightPx,
                         coverUrl = { it.coverUrl },
