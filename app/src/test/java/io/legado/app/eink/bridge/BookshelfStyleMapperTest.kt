@@ -109,7 +109,12 @@ class BookshelfStyleMapperTest {
 
     @Test
     fun `默认设置投影等于契约默认快照`() {
-        val style = BookshelfSettings().toBookshelfStyle(groupsEnabled = false, showReadProgress = true)
-        assertEquals(BookshelfStyle(), style)
+        val settings = BookshelfSettings()
+        // EinkLegacyPrefsStore 默认关闭进度，显式开启时只改变该字段。
+        assertEquals(BookshelfStyle(), settings.toBookshelfStyle(groupsEnabled = false, showReadProgress = false))
+        assertEquals(
+            BookshelfStyle(showReadProgress = true),
+            settings.toBookshelfStyle(groupsEnabled = false, showReadProgress = true),
+        )
     }
 }
