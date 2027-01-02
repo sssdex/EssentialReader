@@ -209,6 +209,13 @@ object EInkBridge {
 
     fun hostActivity(): androidx.appcompat.app.AppCompatActivity? = hostActivity
 
+    /**
+     * 墨阅/光遇书源评论页 URL 交给墨水屏原生段评屏。
+     * 返回 true 表示已接管（不得再弹 WebView）；false = 非评论页，调用方按原逻辑弹浏览器。
+     */
+    fun openReviewUrl(url: String): Boolean =
+        EInkEngineRegistry.reviewEngine?.open(url) == true
+
     /** 宿主系统深浅色变化：刷新主题感知正文缓存与目录缓存标记。 */
     internal fun onHostThemeChanged() {
         ReaderEngineImpl.onHostThemeChanged()
@@ -237,6 +244,7 @@ object EInkBridge {
             localBackupEngine = LocalBackupEngineImpl,
             exploreEngine = ExploreEngineImpl,
             rssEngine = RssEngineImpl,
+            reviewEngine = ReviewEngineImpl,
         )
         // 封面开关为快照状态缓存：每次进入 E-Ink 与宿主设置快照对齐，
         // 防止完整模式（或上一会话）修改后的陈旧值

@@ -57,4 +57,35 @@ class ForcedFullscreenBrowserConfigTest {
         assertEquals(BottomSheetBehavior.STATE_EXPANDED, config.getInt("state"))
         assertEquals(6, config.length())
     }
+
+    @Test
+    fun `墨水屏评论弹层强制去动画全屏且保留其余书源键`() {
+        val sourceConfig = JSONObject()
+            .put("state", BottomSheetBehavior.STATE_COLLAPSED)
+            .put("heightPercentage", 0.8)
+            .put("peekHeight", 400)
+            .put("maxHeight", 600)
+            .put("shouldDimBackground", true)
+            .put("backgroundDimAmount", 0.5)
+            .put("isDraggable", true)
+            .put("expandedCornersRadius", 20)
+            .put("dismissOnTouchOutside", true)
+            .toString()
+
+        val config = JSONObject(forcedEInkCommentBrowserConfig(sourceConfig))
+
+        assertEquals(BottomSheetBehavior.STATE_EXPANDED, config.getInt("state"))
+        assertEquals(ViewGroup.LayoutParams.MATCH_PARENT.toLong(), config.getLong("dialogHeight"))
+        assertFalse(config.has("heightPercentage"))
+        assertFalse(config.has("peekHeight"))
+        assertFalse(config.has("maxHeight"))
+        assertFalse(config.getBoolean("shouldDimBackground"))
+        assertEquals(0.0, config.getDouble("backgroundDimAmount"), 0.0001)
+        assertFalse(config.getBoolean("isDraggable"))
+        assertEquals(0.0, config.getDouble("expandedCornersRadius"), 0.0001)
+        assertEquals(true, config.getBoolean("pageControls"))
+        assertEquals(true, config.getBoolean("skipCollapsed"))
+        assertEquals(true, config.getBoolean("isHideable"))
+        assertEquals(true, config.getBoolean("dismissOnTouchOutside"))
+    }
 }

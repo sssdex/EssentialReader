@@ -645,6 +645,11 @@ internal object ReaderEngineImpl : ReaderEngine, KoinComponent {
      */
     override fun dispatchImageAction(action: String, source: String) {
         if (action.isBlank()) return
+        // 墨阅/光遇评论动作：直接从 JS 动作串取 URL 入原生段评屏，不执行脚本
+        //（免去光遇首次加载整页评论 HTML 与初始化 toast）
+        extractReviewActionUrl(action)?.let { url ->
+            if (EInkBridge.openReviewUrl(url)) return
+        }
         val activity = EInkBridge.hostActivity() ?: return
         val book = ReadBook.book ?: return
         val bookSource = ReadBook.bookSource ?: return
@@ -663,6 +668,7 @@ internal object ReaderEngineImpl : ReaderEngine, KoinComponent {
                         heightPercent,
                         source,
                     ),
+                    noTransition = true,
                 )
                 val chapter = appDb.bookChapterDao.getChapter(book.bookUrl, ReadBook.durChapterIndex)
                     ?: throw IllegalStateException("no find chapter")

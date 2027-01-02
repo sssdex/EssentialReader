@@ -212,6 +212,11 @@ class BottomWebViewDialog() : BottomSheetDialogFragment(R.layout.dialog_web_view
 
 
     override fun onStart() {
+        if (noTransition) {
+            // super.onStart() 会触发 dialog.show() 并立即应用窗口进出动画：
+            // 必须在它之前清零，否则进场动画已经播出去了
+            dialog?.window?.setWindowAnimations(0)
+        }
         applyPreferredHeight()
         super.onStart()
         setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -579,7 +584,9 @@ class BottomWebViewDialog() : BottomSheetDialogFragment(R.layout.dialog_web_view
                     throw NoStackTraceException("html is NullOrEmpty")
                 }
                 preloadJs = args.getString("preloadJs")
-                val spliceHtml = buildSpliceHtml(html)
+                val spliceHtml = buildSpliceHtml(html).let {
+                    if (noTransition) injectNoAnimationCss(it) else it
+                }
                 val bookType = args.getInt("bookType", 0)
                 activity?.runOnUiThread {
                     initWebView(analyzeUrl.url, spliceHtml, analyzeUrl.headerMap, bookType)
@@ -649,6 +656,10 @@ class BottomWebViewDialog() : BottomSheetDialogFragment(R.layout.dialog_web_view
         currentWebView.isClickable = true
         currentWebView.isFocusable = true
         currentWebView.isFocusableInTouchMode = true
+        if (noTransition) {
+            // 墨水屏关闭边缘回弹/过度滚动光晕动画
+            currentWebView.overScrollMode = View.OVER_SCROLL_NEVER
+        }
         currentWebView.setOnLongClickListener(null)
     }
 
@@ -692,6 +703,27 @@ class BottomWebViewDialog() : BottomSheetDialogFragment(R.layout.dialog_web_view
         if (!force && appliedDarkTheme == isDark) return
         appliedDarkTheme = isDark
         currentWebView.applyDayNight(isDark)
+    }
+
+    /**
+     * 墨水屏无动画呈现：往页面注入全局 CSS，关闭书源评论页自带的过渡/
+     * 动画/平滑滚动（loading 跳动、tab 下划线滑动、图片淡入等都会在
+     * 墨水屏上产生连续残影）。只在 [noTransition] 弹层生效，不影响完整模式。
+     */
+    private fun injectNoAnimationCss(originalHtml: String): String {
+        val style = "<style id=\"eink-no-animation\">" +
+            "*,*::before,*::after{animation:none!important;transition:none!important;}" +
+            "html{scroll-behavior:auto!important;}" +
+            "</style>"
+        val headIndex = originalHtml.indexOf("<head", ignoreCase = true)
+        if (headIndex >= 0) {
+            val closingHeadIndex = originalHtml.indexOf('>', startIndex = headIndex)
+            if (closingHeadIndex >= 0) {
+                val insertPos = closingHeadIndex + 1
+                return StringBuilder(originalHtml).insert(insertPos, style).toString()
+            }
+        }
+        return style + originalHtml
     }
 
     private fun buildSpliceHtml(originalHtml: String): String {
