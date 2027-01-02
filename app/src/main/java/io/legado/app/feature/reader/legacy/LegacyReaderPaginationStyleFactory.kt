@@ -63,7 +63,7 @@ object LegacyReaderPaginationStyleFactory : KoinComponent {
             textBottomJustify = settings.textBottomJustify,
             // 段评气泡显隐（完整设置 ReadSettings.showReviewBubbles；两条渲染轨同值消费：
             // 完整模式经本工厂、eink 模式经 ReaderChapterPager 序列化传递）
-            excludeActionImages = BuildConfig.EINK_ONLY || !settings.showReviewBubbles,
+            excludeActionImages = !settings.showReviewBubbles,
             pageUnderline = ReadBookConfig.underline
                 .takeIf { it && ReadBook.book?.isImage != true }
                 ?.let {

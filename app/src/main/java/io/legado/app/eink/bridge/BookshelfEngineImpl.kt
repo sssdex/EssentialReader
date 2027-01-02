@@ -137,6 +137,10 @@ internal object BookshelfEngineImpl : BookshelfEngine, KoinComponent {
             appDb.bookChapterDao.delByBook(bookUrl)
             appDb.bookChapterDao.insert(*toc.toTypedArray())
             ReadBook.onChapterListUpdated(book)
+            // 来源之前异常时，预加载器可能把错误/不支持占位正文写进缓存：
+            // 刷新目录时顺手清掉这些坏缓存，预下载队列会立即重下当前窗口
+            val cleared = runCatching { BookHelp.clearInvalidChapterCache(book) }.getOrDefault(0)
+            if (cleared > 0) AppLog.put("${book.name} 刷新目录清理坏缓存 $cleared 章")
             enqueuePreDownload(source, book)
             BookshelfTocRefreshResult.OK
         } catch (e: CancellationException) {

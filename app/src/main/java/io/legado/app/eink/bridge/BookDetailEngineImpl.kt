@@ -4,6 +4,9 @@ import io.legado.app.constant.AppLog
 import io.legado.app.constant.BookType
 import io.legado.app.data.appDb
 import io.legado.app.data.entities.Book
+import io.legado.app.data.entities.SearchBook
+import io.legado.app.eink.contract.BookCoverKind
+import io.legado.app.eink.contract.BookCoverOptionUiModel
 import io.legado.app.eink.contract.BookDetailEngine
 import io.legado.app.eink.contract.BookDetailPrefetchResult
 import io.legado.app.eink.contract.BookDetailResolved
@@ -11,14 +14,51 @@ import io.legado.app.eink.contract.BookDetailUiModel
 import io.legado.app.eink.contract.BookHandle
 import io.legado.app.help.book.BookHelp
 import io.legado.app.help.book.addType
+import io.legado.app.help.book.getDisplayTagList
 import io.legado.app.help.book.isLocal
 import io.legado.app.help.book.isNotShelf
 import io.legado.app.help.book.removeType
+import io.legado.app.help.coil.DefaultCoverPath
 import io.legado.app.model.webBook.WebBook
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 
 /** Book 实体句柄（模块侧只持有/回传，不解读）。 */
 internal class BookHandleImpl(val book: Book) : BookHandle
+
+/**
+ * 详情页展示封面：与完整模式 [Book.getDisplayCover] 同源，但把
+ * 「默认封面」哨兵值 [DefaultCoverPath] 折成 null——E-Ink 模块把 null
+ * 渲染成文字占位封面，而不是把哨兵字符串当图片地址去抓。
+ */
+internal fun displayCoverUrlForEink(book: Book): String? =
+    book.getDisplayCover()?.takeIf { it.isNotBlank() && it != DefaultCoverPath }
+
+/**
+ * 详情简介清洗：原版简介可能带 `<usehtml>` / `<md>` / `<useweb>` 包装
+ * 或 HTML 标签；E-Ink 详情页以纯文本展示，这里统一剥包装并去标签。
+ */
+internal fun cleanIntroForEink(intro: String?): String? {
+    val raw = intro?.trim().orEmpty()
+    if (raw.isEmpty()) return null
+    val body = when {
+        raw.startsWith("<usehtml>", ignoreCase = true) -> raw.substring(9).substringBeforeLast("<")
+        raw.startsWith("<useweb>", ignoreCase = true) -> raw.substring(8).substringBeforeLast("<")
+        raw.startsWith("<md>", ignoreCase = true) -> raw.substring(4).substringBeforeLast("<")
+        else -> raw
+    }
+    return io.legado.app.utils.HtmlFormatter.formatDisplayText(body)
+        .replace(Regex("[\\s\\u3000]+"), " ")
+        .trim()
+        .takeIf { it.isNotEmpty() }
+}
 
 /**
  * 详情页书籍解析查找链（bookUrl 主键优先，规格见契约 findBook KDoc）。
@@ -62,20 +102,26 @@ internal fun resolveDisplaySource(
 }
 
 /**
- * 书籍详情端口实现：查找链转发 + 目录预取管线（对齐 View 版
- * 详情页的拉取时机）。
+ * 书籍详情端口实现：查找链转发 + 目录预取管线 + 详情页操作
+ * （刷新详情 / 切换封面与在线封面候选）。
  *
  * 本上游差异：getDisplayIntro 返回可空（UiModel.intro 为 String?（0.8.0 更名））；
  * getChapterListAwait 返回 Result（getOrThrow 解包）。
  */
 internal object BookDetailEngineImpl : BookDetailEngine {
 
+    /** 在线封面候选搜索的书源上限（按书源顺序取启用源）。 */
+    private const val COVER_SEARCH_SOURCE_LIMIT = 32
+
+    /** 单书源封面候选搜索超时。 */
+    private const val COVER_SEARCH_TIMEOUT_MS = 8_000L
+
     private fun Book.toUiModel() = BookDetailUiModel(
         bookUrl = bookUrl,
         name = name,
         displayAuthor = getRealAuthor(),
-        coverUrl = getDisplayCover(),
-        intro = getDisplayIntro(),
+        coverUrl = displayCoverUrlForEink(this),
+        intro = cleanIntroForEink(getDisplayIntro()),
         displaySource = resolveDisplaySource(
             originName = originName,
             origin = origin,
@@ -89,6 +135,13 @@ internal object BookDetailEngineImpl : BookDetailEngine {
         latestChapterTitle = latestChapterTitle,
         currentChapterTitle = durChapterTitle,
         origin = origin,
+        wordCount = wordCount?.takeIf { it.isNotBlank() },
+        kindLabels = runCatching { getDisplayTagList() }.getOrDefault(emptyList()),
+        groupNames = runCatching { appDb.bookGroupDao.getGroupNames(group) }.getOrDefault(emptyList()),
+        totalChapterNum = totalChapterNum,
+        durChapterIndex = durChapterIndex,
+        durChapterPos = durChapterPos,
+        coverIsCustom = !customCoverUrl.isNullOrBlank(),
     )
 
     override suspend fun findBook(
@@ -192,4 +245,148 @@ internal object BookDetailEngineImpl : BookDetailEngine {
             false
         }
     }
+
+    override suspend fun refreshDetail(
+        handle: BookHandle,
+        inShelf: Boolean,
+    ): BookDetailPrefetchResult? {
+        val book = (handle as BookHandleImpl).book
+        if (book.isLocal) return null
+        val source = appDb.bookSourceDao.getBookSource(book.origin) ?: return null
+        return try {
+            // 清掉缓存的详情页 HTML，强制走一次网络重新解析（与完整模式刷新详情同口径）
+            book.infoHtml = null
+            if (book.originName.isBlank()) book.originName = source.bookSourceName
+            WebBook.getBookInfoAwait(source, book, canReName = false)
+            val persisted = appDb.bookDao.getBook(book.bookUrl)
+            if (persisted != null) {
+                appDb.bookDao.update(book)
+            } else if (!inShelf) {
+                book.addType(BookType.notShelf)
+                book.save()
+            } else {
+                book.save()
+            }
+            BookDetailPrefetchResult.Updated(BookHandleImpl(book), book.toUiModel())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            AppLog.put("刷新书籍详情出错《${book.name}》\n${e.localizedMessage}", e)
+            null
+        }
+    }
+
+    override suspend fun applyCover(
+        handle: BookHandle,
+        option: BookCoverOptionUiModel,
+    ): BookDetailPrefetchResult? {
+        val book = (handle as BookHandleImpl).book
+        val newCustomCover = when (option.kind) {
+            BookCoverKind.DEFAULT -> DefaultCoverPath
+            BookCoverKind.SOURCE -> null
+            BookCoverKind.ONLINE -> option.coverUrl?.takeIf { it.isNotBlank() } ?: return null
+        }
+        return try {
+            book.customCoverUrl = newCustomCover
+            appDb.bookDao.getBook(book.bookUrl)?.let { persisted ->
+                persisted.customCoverUrl = newCustomCover
+                appDb.bookDao.update(persisted)
+            }
+            BookDetailPrefetchResult.Updated(BookHandleImpl(book), book.toUiModel())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            AppLog.put("切换书籍封面出错《${book.name}》\n${e.localizedMessage}", e)
+            null
+        }
+    }
+
+    override suspend fun coverCandidates(
+        handle: BookHandle,
+        searchOnline: Boolean,
+    ): List<BookCoverOptionUiModel> = withContext(Dispatchers.IO) {
+        val book = (handle as BookHandleImpl).book
+        val cleanAuthor = book.getRealAuthor()
+        val cached = mutableListOf<SearchBook>()
+        runCatching { appDb.searchBookDao.getEnableHasCover(book.name, cleanAuthor) }
+            .getOrNull()
+            ?.let { cached.addAll(it) }
+        if (searchOnline && cached.size < 2) {
+            val found = runCatching { searchCoverOnline(book, cleanAuthor) }
+                .getOrDefault(emptyList())
+            if (found.isNotEmpty()) {
+                runCatching { appDb.searchBookDao.insert(found) }
+                cached.addAll(found)
+            }
+        }
+        val currentCover = book.coverUrl?.takeIf { it.isNotBlank() }
+        val options = mutableListOf<BookCoverOptionUiModel>()
+        options.add(
+            BookCoverOptionUiModel(
+                key = "default",
+                label = "默认封面",
+                coverUrl = null,
+                kind = BookCoverKind.DEFAULT,
+            )
+        )
+        currentCover?.let {
+            options.add(
+                BookCoverOptionUiModel(
+                    key = "source",
+                    label = "书源封面",
+                    coverUrl = it,
+                    kind = BookCoverKind.SOURCE,
+                )
+            )
+        }
+        val online = cached
+            .mapNotNull { searchBook ->
+                val coverUrl = searchBook.coverUrl?.takeIf { it.isNotBlank() }
+                    ?: return@mapNotNull null
+                BookCoverOptionUiModel(
+                    key = "online:${searchBook.origin}:${searchBook.bookUrl}",
+                    label = searchBook.originName.ifBlank { searchBook.origin },
+                    coverUrl = coverUrl,
+                    kind = BookCoverKind.ONLINE,
+                )
+            }
+            .filter { it.coverUrl != currentCover }
+            .distinctBy { it.coverUrl }
+        options.addAll(online)
+        options
+    }
+
+    /** 对启用书源并发搜一轮封面候选（每源限时，失败静默）；结果仅作候选，不落库由调用方决定。 */
+    private suspend fun searchCoverOnline(book: Book, cleanAuthor: String): List<SearchBook> =
+        coroutineScope {
+            val sources = appDb.bookSourceDao.allEnabled
+                .asSequence()
+                .filter { !it.searchUrl.isNullOrBlank() }
+                .take(COVER_SEARCH_SOURCE_LIMIT)
+                .toList()
+            if (sources.isEmpty()) return@coroutineScope emptyList()
+            val semaphore = Semaphore(6)
+            sources.map { source ->
+                async(Dispatchers.IO) {
+                    semaphore.withPermit {
+                        try {
+                            withTimeout(COVER_SEARCH_TIMEOUT_MS) {
+                                WebBook.searchBookAwait(
+                                    source,
+                                    book.name,
+                                    filter = { fName, fAuthor, _ ->
+                                        fName == book.name &&
+                                            (cleanAuthor.isBlank() || fAuthor.contains(cleanAuthor))
+                                    },
+                                ).onEach { it.releaseHtmlData() }
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Throwable) {
+                            emptyList()
+                        }
+                    }
+                }
+            }.awaitAll().flatten()
+        }
 }

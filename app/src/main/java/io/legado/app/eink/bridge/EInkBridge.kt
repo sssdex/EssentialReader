@@ -545,7 +545,7 @@ private object GlobalSettingsImpl : GlobalSettings, KoinComponent {
         get() = readSettingsGateway.currentSettings.shareLayout
 
 
-    override val supportsReviewBubbles: Boolean get() = !BuildConfig.EINK_ONLY
+    override val supportsReviewBubbles: Boolean get() = true
 
     override var showReviewBubbles: Boolean
         get() = supportsReviewBubbles && readSettingsGateway.currentSettings.showReviewBubbles

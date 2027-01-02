@@ -1,6 +1,6 @@
 package io.legado.app.help.book
 
-import io.legado.app.model.webBook.isRejectedChapterBody
+import io.legado.app.model.webBook.isInvalidCachedChapterBody
 
 import android.graphics.BitmapFactory
 import android.os.ParcelFileDescriptor
@@ -1289,7 +1289,7 @@ object BookHelp {
         if (themeFingerprint != null) {
             return withThemedChapterCache(book, bookChapter, themeFingerprint) { file ->
                 file.readText().takeUnless {
-                    isRejectedChapterBody(it) && !book.isLocal && !bookChapter.isVolume && !userEditStamp(file).isFile
+                    isInvalidCachedChapterBody(it) && !book.isLocal && !bookChapter.isVolume && !userEditStamp(file).isFile
                 }
             }
         }
@@ -1320,7 +1320,7 @@ object BookHelp {
             if (localRubyBook && rubyCacheStamp(file).isFile) return file.readText()
             val string = file.readText()
             if (string.isNotEmpty()) {
-                if (isRejectedChapterBody(string) && !book.isLocal && !bookChapter.isVolume) return null
+                if (isInvalidCachedChapterBody(string) && !book.isLocal && !bookChapter.isVolume) return null
                 if (!localRubyBook) return string
                 val upgraded = upgradeRubyCache(string) ?: return string
                 return persistRubyCacheUpgrade(book, bookChapter, file, string, upgraded)
@@ -1415,6 +1415,43 @@ object BookHelp {
         val contentLength: Int,
         val prefix: String,
     )
+
+    /**
+     * 扫描本书缓存并删除“错误/不支持”占位正文（[isInvalidCachedChapterBody]），
+     * 保留用户手动编辑的缓存与图片目录。返回删除的章节数。
+     * 书架刷新目录后调用：来源之前异常时预加载器落盘的坏占位不会继续挡住重下。
+     */
+    fun clearInvalidChapterCache(book: Book): Int {
+        if (book.isLocal) return 0
+        val bookDir = File(FileUtils.getPath(downloadDir, cacheFolderName, book.getFolderName()))
+        if (!bookDir.isDirectory) return 0
+        val invalidIndices = HashSet<Int>()
+        bookDir.listFiles()?.forEach { chapterDir ->
+            if (!chapterDir.isDirectory || chapterDir.name == cacheImageFolderName) return@forEach
+            val index = chapterDir.name.substringBefore('-').toIntOrNull() ?: return@forEach
+            chapterDir.listFiles()?.forEach { file ->
+                if (!file.isFile || !file.name.endsWith(".nb")) return@forEach
+                if (userEditStamp(file).isFile) return@forEach
+                if (file.length() > 0L && file.length() <= MAX_INVALID_CACHE_BYTES) {
+                    val text = runCatching { file.readText() }.getOrNull()
+                    if (text != null && isInvalidCachedChapterBody(text)) {
+                        invalidIndices.add(index)
+                    }
+                }
+            }
+        }
+        if (invalidIndices.isEmpty()) return 0
+        var deleted = 0
+        invalidIndices.forEach { index ->
+            appDb.bookChapterDao.getChapter(book.bookUrl, index)?.let { chapter ->
+                delContent(book, chapter)
+                deleted++
+            }
+        }
+        return deleted
+    }
+
+    private const val MAX_INVALID_CACHE_BYTES = 4096L
 
     /**
      * 删除章节内容

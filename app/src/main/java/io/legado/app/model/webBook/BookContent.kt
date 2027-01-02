@@ -198,7 +198,13 @@ object BookContent {
         if (!bookChapter.isVolume && isRejectedChapterBody(contentStr)) {
             throw ChapterParametersRejected()
         }
-        val writeError = if (needSave) BookHelp.saveContent(book, bookChapter, contentStr, theme) else null
+        // 错误/不支持提示不落正文缓存：避免之后一直命中坏占位，来源恢复后可重下
+        val invalidNotice = !bookChapter.isVolume && isInvalidCachedChapterBody(contentStr)
+        val writeError = if (needSave && !invalidNotice) {
+            BookHelp.saveContent(book, bookChapter, contentStr, theme)
+        } else {
+            null
+        }
         return ChapterContentResult(contentStr, theme?.fingerprint, writeError)
     }
 

@@ -25,7 +25,7 @@ import splitties.init.appCtx
 internal object LocalBookImportEngineImpl : LocalBookImportEngine {
 
     private val supportedRegex = Regex(
-        ".*\\.(txt|epub|umd|pdf|mobi|azw3|azw|md|markdown|zip|cbz|rar|7z)$",
+        ".*\\.(txt|epub|umd|pdf|mobi|azw3|azw|md|markdown|fb2|html|htm|xhtml|docx|zip|cbz|rar|7z)$",
         RegexOption.IGNORE_CASE,
     )
 
@@ -66,14 +66,25 @@ internal object LocalBookImportEngineImpl : LocalBookImportEngine {
 
     private fun importAll(uris: List<Uri>): LocalBookImportResult {
         if (uris.isEmpty()) return LocalBookImportResult(0, 0, 0)
-        var imported = 0
-        val failed = mutableListOf<String>()
+        val names = HashMap<Uri, String>()
         for (uri in uris) {
             runCatching { uri.takePersistablePermissionSafely(appCtx) }
-            val name = displayName(uri) ?: uri.lastPathSegment ?: uri.toString()
-            runCatching { LocalBook.importFiles(uri) }
-                .onSuccess { books -> imported += books.size }
-                .onFailure { failed += name }
+            names[uri] = displayName(uri) ?: uri.lastPathSegment ?: uri.toString()
+        }
+        val failed = mutableListOf<String>()
+        // 一次性批量导入：LocalBook 内部按块事务提交（每 200 本一次书表失效，
+        // 不再逐本触发书架全量重查），大量文件导入显著更快
+        val imported = runCatching {
+            LocalBook.importFilesWithReport(uris) { uri, _ ->
+                failed += names[uri] ?: uri.toString()
+            }
+        }.getOrElse { error ->
+            // 整体链路异常（非单本失败）：归入失败清单，不向上抛
+            uris.forEach { uri ->
+                val name = names[uri] ?: uri.toString()
+                if (name !in failed) failed += name
+            }
+            0
         }
         return LocalBookImportResult(
             total = imported + failed.size,

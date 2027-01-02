@@ -3,6 +3,7 @@ package io.legado.app.eink.bridge
 import io.legado.app.data.entities.BookChapter
 import io.legado.app.data.entities.BookSource
 import io.legado.app.data.entities.SearchBook
+import io.legado.app.model.webBook.isInvalidCachedChapterBody
 import io.legado.app.model.webBook.isRejectedChapterBody
 import io.legado.app.model.webBook.matchingRefreshedChapter
 import org.junit.Assert.*
@@ -42,6 +43,18 @@ class SourceLoadingTest {
         assertFalse(isRejectedChapterBody("他说参数错误。"))
         assertFalse(isRejectedChapterBody("参数错误\n第二行"))
         assertFalse(isRejectedChapterBody("网络错误"))
+    }
+
+    @Test
+    fun invalidCachedErrorNoticesAreTreatedAsMiss() {
+        assertTrue(isInvalidCachedChapterBody("章节是图片，已有数据，暂时不支持显示图片，请先看小说章节"))
+        assertTrue(isInvalidCachedChapterBody("获取正文失败\njava.net.SocketTimeoutException"))
+        assertTrue(isInvalidCachedChapterBody("加载正文出错\n网络异常"))
+        assertTrue(isInvalidCachedChapterBody("您今日免登录访问次数已达上限(10次)! 继续阅读请登录后刷新页面。"))
+        assertTrue(isInvalidCachedChapterBody("该章节为VIP收费章节，开通VIP后可阅读"))
+        assertTrue(isInvalidCachedChapterBody("参数错误"))
+        assertFalse(isInvalidCachedChapterBody("第1章 这是一段正常的正文内容，虽然提到了图片两个字但是不是错误提示。"))
+        assertFalse(isInvalidCachedChapterBody("a".repeat(301) + "暂时不支持显示图片"))
     }
 
     @Test

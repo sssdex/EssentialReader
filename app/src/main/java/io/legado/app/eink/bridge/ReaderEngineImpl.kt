@@ -5,8 +5,11 @@ import android.content.IntentFilter
 import android.graphics.Typeface
 import android.os.BatteryManager
 import androidx.core.net.toUri
+import androidx.lifecycle.lifecycleScope
+import com.script.rhino.runScriptWithContext
 import io.legado.app.R
 import io.legado.app.constant.AppConst
+import io.legado.app.constant.AppLog
 import io.legado.app.constant.AppConst.timeFormat
 import io.legado.app.constant.BookType
 import io.legado.app.constant.TIP_TYPE_PICKER_VALUES
@@ -49,7 +52,9 @@ import io.legado.app.help.book.removeType
 import io.legado.app.help.config.CustomTipPlaceholder
 import io.legado.app.help.config.ReadBookConfig
 import io.legado.app.help.scanFontFiles
+import io.legado.app.feature.reader.legacy.LegacyReaderImageOptionsResolver
 import io.legado.app.model.CacheBook
+import io.legado.app.model.ParagraphBubbleSource
 import io.legado.app.model.ReadBook
 import io.legado.app.model.cache.CacheDownloadRequest
 import io.legado.app.model.cache.ChapterSelection
@@ -59,6 +64,7 @@ import io.legado.app.feature.reader.legacy.LegacyReaderPageDecorationFactory
 import io.legado.app.feature.reader.legacy.ReaderTipSlotResolver
 import io.legado.app.feature.reader.core.model.ReaderTipVisual as HostReaderTipVisual
 import io.legado.app.ui.book.read.ReaderContentAvoidancePolicy
+import io.legado.app.ui.login.SourceLoginJsExtensions
 import io.legado.app.ui.config.readConfig.ReadConfig
 import io.legado.app.utils.spToPx
 import org.koin.core.component.KoinComponent
@@ -453,6 +459,38 @@ internal object ReaderEngineImpl : ReaderEngine, KoinComponent {
         ReadBook.loadContent(ReadBook.durChapterIndex, resetPageOffset = false)
     }
 
+    override suspend fun refreshBook() {
+        val book = ReadBook.book ?: return
+        val source = ReadBook.bookSource
+        // 清本书全部正文/图片缓存：坏源预加载的失效章节一次性清掉，不再逐章
+        BookHelp.clearCache(book)
+        var tocUpdated = false
+        if (!book.isLocal && source != null) {
+            try {
+                WebBook.getBookInfoAwait(source, book, canReName = false)
+                val toc = WebBook.getChapterListAwait(source, book, runPerJs = true).getOrThrow()
+                if (toc.isNotEmpty()) {
+                    appDb.bookChapterDao.delByBook(book.bookUrl)
+                    appDb.bookChapterDao.insert(*toc.toTypedArray())
+                    book.totalChapterNum = toc.size
+                    book.latestChapterTitle = toc.lastOrNull()?.title ?: book.latestChapterTitle
+                    appDb.bookDao.update(book)
+                    tocUpdated = true
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                AppLog.put("刷新本书出错《${book.name}》\n${e.localizedMessage}", e)
+            }
+        }
+        ReadBook.clearTextChapter()
+        if (tocUpdated) {
+            ReadBook.onChapterListUpdated(book)
+        }
+        chapterPager.invalidateCurrentChapter()
+        ReadBook.loadContent(ReadBook.durChapterIndex, resetPageOffset = false)
+    }
+
     override fun startCache(count: Int, cacheAll: Boolean): StartCacheResult {
         val book = ReadBook.book ?: return StartCacheResult.NothingToCache
         if (book.isLocal) return StartCacheResult.LocalBook
@@ -598,6 +636,49 @@ internal object ReaderEngineImpl : ReaderEngine, KoinComponent {
     }
 
     override fun currentStyle(): ReaderTextStyle = ReadBookConfig.snapshotStyle()
+
+    /**
+     * 图片点击动作（段评气泡等）：复用完整模式 `clickImg` 的脚本求值路径。
+     * 书源 JS 常见形态（如光遇聚合/墨阅的 `showCmt` / `openReview`）在
+     * 改版环境分支调用 `java.showBrowser(...)`，由 [SourceLoginJsExtensions]
+     * 弹出宿主 WebView 评论页；`java.startBrowser(...)` 回退同样可用。
+     */
+    override fun dispatchImageAction(action: String, source: String) {
+        if (action.isBlank()) return
+        val activity = EInkBridge.hostActivity() ?: return
+        val book = ReadBook.book ?: return
+        val bookSource = ReadBook.bookSource ?: return
+        if (LegacyReaderImageOptionsResolver.isParagraphRuleAction(action)) {
+            // 规则型段落动作（非 WebView click）当前宿主不支持，静默忽略
+            return
+        }
+        activity.lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                val heightPercent = readSettingsRepository.currentSettings.paragraphCommentHeightPercent
+                val java = SourceLoginJsExtensions(
+                    activity,
+                    bookSource,
+                    BookType.text,
+                    browserHeightPercent = ParagraphBubbleSource.paragraphCommentHeightPercent(
+                        heightPercent,
+                        source,
+                    ),
+                )
+                val chapter = appDb.bookChapterDao.getChapter(book.bookUrl, ReadBook.durChapterIndex)
+                    ?: throw IllegalStateException("no find chapter")
+                runScriptWithContext {
+                    bookSource.evalJS(action) {
+                        put("java", java)
+                        put("book", book)
+                        put("chapter", chapter)
+                        put("result", source)
+                    }
+                }
+            } catch (e: Throwable) {
+                AppLog.put("执行图片点击动作出错\n${e.localizedMessage}", e, true)
+            }
+        }
+    }
 
     /** 从阅读配置读取排版参数快照。页眉模式读宿主 0 档（随状态栏）时
      *  保持 null（不管理）；footer 仅显/隐两态，0 档读回 true。 */

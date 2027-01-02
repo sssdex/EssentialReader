@@ -33,7 +33,10 @@ import io.legado.app.help.book.getArchiveUri
 import io.legado.app.help.book.getLocalUri
 import io.legado.app.help.book.getRemoteUrl
 import io.legado.app.help.book.isArchive
+import io.legado.app.help.book.isDocx
 import io.legado.app.help.book.isEpub
+import io.legado.app.help.book.isFb2
+import io.legado.app.help.book.isHtmlBook
 import io.legado.app.help.book.isLocalManga
 import io.legado.app.help.book.isMarkdown
 import io.legado.app.help.book.isMobi
@@ -166,6 +169,18 @@ object LocalBook {
                 MarkdownFile.getChapterList(book)
             }
 
+            book.isFb2 -> {
+                Fb2File.getChapterList(book)
+            }
+
+            book.isHtmlBook -> {
+                HtmlFile.getChapterList(book)
+            }
+
+            book.isDocx -> {
+                DocxFile.getChapterList(book)
+            }
+
             else -> {
                 TextFile.getChapterList(book)
             }
@@ -221,6 +236,18 @@ object LocalBook {
 
                 book.isMarkdown -> {
                     MarkdownFile.getContent(book, chapter)
+                }
+
+                book.isFb2 -> {
+                    Fb2File.getContent(book, chapter)
+                }
+
+                book.isHtmlBook -> {
+                    HtmlFile.getContent(book, chapter)
+                }
+
+                book.isDocx -> {
+                    DocxFile.getContent(book, chapter)
                 }
 
                 else -> {
@@ -461,6 +488,7 @@ object LocalBook {
             book.isUmd -> UmdFile.upBookInfo(book)
             book.isPdf -> PdfFile.upBookInfo(book)
             book.isMobi -> MobiFile.upBookInfo(book)
+            book.isFb2 -> Fb2File.upBookInfo(book)
         }
     }
 
@@ -525,6 +553,32 @@ object LocalBook {
         if (uris.isNotEmpty() && errorCount >= uris.size) {
             throw NoStackTraceException("ImportFiles Error:\nAll input files occur error")
         }
+    }
+
+    /**
+     * 批量导入并逐本回报失败（E-Ink 本地导入页使用）：与 [importFiles] 同一条
+     * 分块事务骨架（每 200 本一次书表失效，避免逐本广播引发书架重查风暴），
+     * 但不因「全部失败」抛出，失败文件由 [onImportError] 收集后由调用方汇总。
+     *
+     * @return 成功导入/更新的书籍条数（压缩包内多本按本计）
+     */
+    fun importFilesWithReport(
+        uris: List<Uri>,
+        onImportError: (uri: Uri, error: Throwable) -> Unit,
+    ): Int {
+        var importedBooks = 0
+        importInChunks(
+            items = uris,
+            chunkSize = IMPORT_COMMIT_CHUNK,
+            importOne = { uri -> importedBooks += importFiles(uri).size },
+            runChunkInTransaction = { block -> appDb.runInTransaction { block() } },
+            onImportError = { uri, error ->
+                val fileDoc = runCatching { FileDoc.fromUri(uri, false) }.getOrNull()
+                AppLog.put("ImportFile Error:\nFile $fileDoc\n${error.localizedMessage}", error)
+                onImportError(uri, error)
+            },
+        )
+        return importedBooks
     }
 
     /**

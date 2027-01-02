@@ -118,7 +118,7 @@ internal object ReaderPageSnapshotMapper {
                     paginationStyle.bodyTextHeightPx + paginationStyle.lineSpacingExtra,
             ),
             imageLoader = ::defaultImageLoader,
-            interactiveLinks = !io.legado.app.BuildConfig.EINK_ONLY,
+            interactiveLinks = true,
             highlightInvert = highlightInvert,
         )
 

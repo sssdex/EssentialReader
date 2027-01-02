@@ -107,6 +107,17 @@ val Book.isMarkdown: Boolean
     get() = isLocal && (originName.endsWith(".md", true) ||
             originName.endsWith(".markdown", true))
 
+val Book.isFb2: Boolean
+    get() = isLocal && originName.endsWith(".fb2", true)
+
+val Book.isHtmlBook: Boolean
+    get() = isLocal && (originName.endsWith(".html", true) ||
+            originName.endsWith(".htm", true) ||
+            originName.endsWith(".xhtml", true))
+
+val Book.isDocx: Boolean
+    get() = isLocal && originName.endsWith(".docx", true)
+
 val Book.isOnLineTxt: Boolean
     get() = !isLocal && isType(BookType.text)
 
@@ -143,6 +154,9 @@ fun Book.getBookTypeName(): String {
         isPdf        -> "PDF"
         isMobi       -> "MOBI"
         isMarkdown   -> "MD"
+        isFb2        -> "FB2"
+        isHtmlBook   -> "HTML"
+        isDocx       -> "DOCX"
         isAudio      -> "有声书"
         isImage      -> "漫画"
         isOnLineTxt  -> "小说"

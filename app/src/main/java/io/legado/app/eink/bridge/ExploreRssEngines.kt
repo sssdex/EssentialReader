@@ -24,11 +24,25 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
+import splitties.init.appCtx
 
 /** 发现页端口实现：复用完整模式 BookSource exploreKinds + WebBook.exploreBookAwait。 */
 internal object ExploreEngineImpl : ExploreEngine, KoinComponent {
 
     private val bookSourceRepository: BookSourceRepository by inject()
+
+    private const val KEY_SELECTED_SOURCE = "selected_source_url"
+
+    private val prefs by lazy {
+        appCtx.getSharedPreferences("eink_explore", android.content.Context.MODE_PRIVATE)
+    }
+
+    override val selectedSourceUrl: String?
+        get() = prefs.getString(KEY_SELECTED_SOURCE, null)
+
+    override fun selectSource(url: String) {
+        prefs.edit().putString(KEY_SELECTED_SOURCE, url).apply()
+    }
 
     override fun sources(): Flow<List<ExploreSourceUiModel>> =
         bookSourceRepository.flowExploreSources().map { list ->
