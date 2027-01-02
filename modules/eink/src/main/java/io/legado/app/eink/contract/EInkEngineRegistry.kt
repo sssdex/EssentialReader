@@ -67,6 +67,7 @@ object EInkEngineRegistry {
     private var _localBackupEngine: LocalBackupEngine? = null
     private var _exploreEngine: ExploreEngine? = null
     private var _rssEngine: RssEngine? = null
+    private var _reviewEngine: ReviewEngine? = null
 
     /** 模块自有的按键枢纽（非宿主端口）：每次 install 重置，丢弃陈旧 handler。 */
     private var _keyEventHub = EInkKeyEventHub()
@@ -201,6 +202,13 @@ object EInkEngineRegistry {
     val rssEngine: RssEngine?
         get() = _rssEngine
 
+    /**
+     * 段评/评论端口（可选；未注册时宿主不接管评论 URL，书源评论页
+     * 仍回退 WebView）。
+     */
+    val reviewEngine: ReviewEngine?
+        get() = _reviewEngine
+
     /** 模块自有按键枢纽（入口基类分发、阅读页注册处理器；恒可用）。 */
     val keyEventHub: EInkKeyEventHub
         get() = _keyEventHub
@@ -286,6 +294,7 @@ object EInkEngineRegistry {
         localBackupEngine: LocalBackupEngine? = null,
         exploreEngine: ExploreEngine? = null,
         rssEngine: RssEngine? = null,
+        reviewEngine: ReviewEngine? = null,
     ) {
         _globalSettings = globalSettings
         _bookshelfEngine = bookshelfEngine
@@ -308,6 +317,7 @@ object EInkEngineRegistry {
         _localBackupEngine = localBackupEngine
         _exploreEngine = exploreEngine
         _rssEngine = rssEngine
+        _reviewEngine = reviewEngine
         _keyEventHub = EInkKeyEventHub()
         _wheelHub = EInkWheelHub()
     }

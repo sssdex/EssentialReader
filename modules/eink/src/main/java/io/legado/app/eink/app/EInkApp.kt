@@ -20,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -42,6 +43,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
@@ -51,6 +53,7 @@ import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.legado.app.eink.contract.AppDownloadState
 import io.legado.app.eink.contract.EInkEngineRegistry
+import io.legado.app.eink.contract.ReviewRequest
 import io.legado.app.eink.debug.ComponentGalleryRoute
 import io.legado.app.eink.debug.ThemeDebugRoute
 import io.legado.app.eink.designsystem.content.EInkText
@@ -80,6 +83,7 @@ import io.legado.app.eink.feature.home.ReleaseNotesMaxHeight
 import io.legado.app.eink.feature.home.WebDavSyncRoute
 import io.legado.app.eink.feature.reader.ReaderHighlightRulesRoute
 import io.legado.app.eink.feature.reader.ReaderRoute
+import io.legado.app.eink.feature.review.ReviewRoute
 import io.legado.app.eink.feature.search.SearchRoute
 import io.legado.app.eink.feature.toc.TocRoute
 
@@ -102,6 +106,18 @@ fun EInkApp(
         initialStack(initialReaderBookUrl)
     ),
 ) {
+    // 原生段评：宿主在书源 showBrowser 识别到墨阅/光遇评论页后经
+    // ReviewEngine.pendingOpen 入队，这里入导航栈（压在阅读页上方），
+    // 返回即回原阅读位置。
+    val reviewEngine = EInkEngineRegistry.reviewEngine
+    val noPendingReview = remember { MutableStateFlow<ReviewRequest?>(null) }
+    val pendingReview by (reviewEngine?.pendingOpen ?: noPendingReview).collectAsState()
+    LaunchedEffect(pendingReview) {
+        val request = pendingReview ?: return@LaunchedEffect
+        reviewEngine?.consumePendingOpen()
+        controller.navigate(EInkScreen.Review(request))
+    }
+
     // 更新检查状态的 Activity 级 VM：求值处位于每条目 store owner 覆盖
     // 之外（同 controller），跨屏幕切换与 Activity recreate 存活
     val updateViewModel: EInkAppUpdateViewModel = viewModel()
@@ -519,6 +535,13 @@ fun EInkApp(
 
                                 is EInkScreen.Rss -> {
                                     RssRoute(onBack = { controller.pop() })
+                                }
+
+                                is EInkScreen.Review -> {
+                                    ReviewRoute(
+                                        request = screen.request,
+                                        onBack = { controller.pop() },
+                                    )
                                 }
 
                                 is EInkScreen.Reader -> Unit // 上方已处理

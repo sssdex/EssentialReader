@@ -1,6 +1,7 @@
 package io.legado.app.eink.app
 
 import io.legado.app.eink.contract.ReaderFontArea
+import io.legado.app.eink.contract.ReviewRequest
 
 /**
  * E-Ink 屏幕路由定义。
@@ -39,6 +40,13 @@ sealed interface EInkScreen {
 
     /** 阅读器（复用 View 版 ReadBook/ChapterProvider 渲染引擎） */
     data class Reader(val bookUrl: String) : EInkScreen
+
+    /**
+     * 原生段评/章评页（替代书源评论 WebView）：由宿主在书源 JS 调
+     * `java.showBrowser` 打开墨阅/光遇评论页时发起，压在阅读页之上，
+     * 返回即回原阅读位置。
+     */
+    data class Review(val request: ReviewRequest) : EInkScreen
 
     /**
      * 正文搜索（入口：阅读页顶栏「搜索」）：在当前书的全部章节中搜索关键词
